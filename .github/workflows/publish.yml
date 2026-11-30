@@ -31,7 +31,9 @@ jobs:
         with:
           node-version: "20"
           registry-url: "https://registry.npmjs.org"
+      # 未配置 NPM_TOKEN secret 时跳过发布（不影响 Release zip 生成）
       - name: publish
+        if: ${{ secrets.NPM_TOKEN != '' }}
         run: npm publish --access public
         env:
           NODE_AUTH_TOKEN: ${{ secrets.NPM_TOKEN }}
@@ -44,23 +46,24 @@ jobs:
       - uses: actions/checkout@v4
       - name: 打包源码
         run: |
-          zip -r "PCBPilot-${{ github.ref_name }}.zip" . \
+          zip -r "pcb-making-tool-${{ github.ref_name }}.zip" . \
             -x "*.git/*" "node_modules/*" "*/__pycache__/*" "*.pyc"
           ls -lh *.zip
       - uses: softprops/action-gh-release@v2
         with:
-          files: "PCBPilot-*.zip"
+          files: "pcb-making-tool-*.zip"
           generate_release_notes: true
           body: |
             ## 安装
 
             **npm（推荐）**
             ```bash
-            npm i -g pcbpilot
-            pcbpilot demo --out ./out
-            pcbpilot web        # 打开可视化编辑器
-            pcbpilot serve      # 启动 OpenAPI 服务（Coze/Dify/DSH）
-            pcbpilot mcp        # 启动 MCP 服务（Trae/Claude/Cursor）
+            npm i -g pcb-making-tool
+            pcbmt demo --out ./out
+            pcbmt web           # 打开可视化编辑器
+            pcbmt sch           # 打开原理图编辑器
+            pcbmt serve         # 启动 OpenAPI 服务（Coze/Dify/DSH）
+            pcbmt mcp           # 启动 MCP 服务（Trae/Claude/Cursor）
             ```
 
             **源码**
