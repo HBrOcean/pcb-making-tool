@@ -1,0 +1,423 @@
+{
+  "name": "led_demo",
+  "version": "2.0.0",
+  "schematic": {
+    "name": "led_demo_sch",
+    "version": "2.0.0",
+    "sheets": [
+      {
+        "name": "Sheet1",
+        "width": 210.0,
+        "height": 148.0,
+        "components": [
+          {
+            "ref": "R1",
+            "symbol": "R",
+            "value": "1k",
+            "footprint": "R_0805",
+            "x": 60.0,
+            "y": 45.0,
+            "rotation": 0.0,
+            "mirror": false,
+            "pin_nets": {}
+          },
+          {
+            "ref": "D1",
+            "symbol": "LED",
+            "value": "RED",
+            "footprint": "LED_0805",
+            "x": 60.0,
+            "y": 65.0,
+            "rotation": 0.0,
+            "mirror": false,
+            "pin_nets": {}
+          }
+        ],
+        "wires": [
+          {
+            "start": [
+              60.0,
+              30.0
+            ],
+            "end": [
+              60.0,
+              40.0
+            ]
+          },
+          {
+            "start": [
+              60.0,
+              50.0
+            ],
+            "end": [
+              60.0,
+              60.0
+            ]
+          },
+          {
+            "start": [
+              60.0,
+              70.0
+            ],
+            "end": [
+              60.0,
+              80.0
+            ]
+          },
+          {
+            "start": [
+              60.0,
+              55.0
+            ],
+            "end": [
+              70.0,
+              55.0
+            ]
+          }
+        ],
+        "junctions": [],
+        "labels": [
+          {
+            "text": "VOUT",
+            "x": 70.0,
+            "y": 55.0,
+            "rotation": 0.0
+          }
+        ],
+        "glabels": [],
+        "powers": [
+          {
+            "net": "VCC",
+            "x": 60.0,
+            "y": 30.0,
+            "kind": "VCC"
+          },
+          {
+            "net": "GND",
+            "x": 60.0,
+            "y": 80.0,
+            "kind": "VCC"
+          }
+        ],
+        "texts": [],
+        "notes": []
+      }
+    ],
+    "meta": {
+      "created": "2026-11-29T09:21:46"
+    }
+  },
+  "board": {
+    "name": "led_demo_pcb",
+    "version": "2.0.0",
+    "width": 40.0,
+    "height": 30.0,
+    "outline": [],
+    "rules": {
+      "min_track_width": 0.127,
+      "min_clearance": 0.127,
+      "min_pad_gap": 0.127,
+      "min_edge_clearance": 0.3,
+      "min_via_drill": 0.3,
+      "min_via_dia": 0.6,
+      "min_drill": 0.3,
+      "min_annular_ring": 0.13,
+      "min_hole_gap": 0.254,
+      "min_mask_sliver": 0.1,
+      "mask_expansion": 0.05,
+      "min_silk_width": 0.15,
+      "min_text_height": 0.8,
+      "silk_to_pad": 0.0
+    },
+    "meta": {
+      "created": "2026-11-29T09:21:46",
+      "process": "jlc_standard"
+    },
+    "process": "jlc_standard",
+    "netclasses": {
+      "Default": {
+        "nets": [],
+        "width": 0.25,
+        "clearance": null
+      },
+      "Power": {
+        "nets": [
+          "VCC",
+          "5V",
+          "12V",
+          "VBUS",
+          "VIN",
+          "VBAT"
+        ],
+        "width": 0.5,
+        "clearance": 0.15
+      },
+      "GND": {
+        "nets": [
+          "GND",
+          "AGND",
+          "DGND",
+          "GNDA",
+          "GNDD"
+        ],
+        "width": 0.5,
+        "clearance": 0.15
+      },
+      "Signal": {
+        "nets": [],
+        "width": 0.2,
+        "clearance": null
+      }
+    },
+    "components": [
+      {
+        "ref": "R1",
+        "footprint": "R_0805",
+        "x": 4.0,
+        "y": 3.62,
+        "rotation": 0.0,
+        "layer": "F.Cu",
+        "value": "1k",
+        "pads": [
+          {
+            "number": "1",
+            "x": 3.0875,
+            "y": 3.62,
+            "w": 1.0,
+            "h": 1.45,
+            "shape": "roundrect",
+            "drill": 0,
+            "type": "smd",
+            "net": "VCC",
+            "layer": "F.Cu",
+            "ref": "R1",
+            "local_x": -0.9125,
+            "local_y": 0,
+            "rotation": 0.0
+          },
+          {
+            "number": "2",
+            "x": 4.9125,
+            "y": 3.62,
+            "w": 1.0,
+            "h": 1.45,
+            "shape": "roundrect",
+            "drill": 0,
+            "type": "smd",
+            "net": "VOUT",
+            "layer": "F.Cu",
+            "ref": "R1",
+            "local_x": 0.9125,
+            "local_y": 0,
+            "rotation": 0.0
+          }
+        ]
+      },
+      {
+        "ref": "D1",
+        "footprint": "LED_0805",
+        "x": 4.0,
+        "y": 7.62,
+        "rotation": 0.0,
+        "layer": "F.Cu",
+        "value": "RED",
+        "pads": [
+          {
+            "number": "1",
+            "x": 3.0625,
+            "y": 7.62,
+            "w": 1.0,
+            "h": 1.2,
+            "shape": "rect",
+            "drill": 0,
+            "type": "smd",
+            "net": "VOUT",
+            "layer": "F.Cu",
+            "ref": "D1",
+            "local_x": -0.9375,
+            "local_y": 0,
+            "rotation": 0.0
+          },
+          {
+            "number": "2",
+            "x": 4.9375,
+            "y": 7.62,
+            "w": 1.0,
+            "h": 1.2,
+            "shape": "rect",
+            "drill": 0,
+            "type": "smd",
+            "net": "GND",
+            "layer": "F.Cu",
+            "ref": "D1",
+            "local_x": 0.9375,
+            "local_y": 0,
+            "rotation": 0.0
+          }
+        ]
+      }
+    ],
+    "tracks": [
+      {
+        "start": [
+          4.9125,
+          3.62
+        ],
+        "end": [
+          5.398,
+          3.2753
+        ],
+        "width": 0.25,
+        "layer": "F.Cu",
+        "net": "VOUT"
+      },
+      {
+        "start": [
+          3.0625,
+          7.62
+        ],
+        "end": [
+          2.5653,
+          7.467
+        ],
+        "width": 0.25,
+        "layer": "F.Cu",
+        "net": "VOUT"
+      },
+      {
+        "start": [
+          5.5,
+          3.25
+        ],
+        "end": [
+          3.5,
+          5.25
+        ],
+        "width": 0.25,
+        "layer": "F.Cu",
+        "net": "VOUT"
+      },
+      {
+        "start": [
+          3.5,
+          5.25
+        ],
+        "end": [
+          3.5,
+          5.5
+        ],
+        "width": 0.25,
+        "layer": "F.Cu",
+        "net": "VOUT"
+      },
+      {
+        "start": [
+          3.5,
+          5.5
+        ],
+        "end": [
+          3.25,
+          5.75
+        ],
+        "width": 0.25,
+        "layer": "F.Cu",
+        "net": "VOUT"
+      },
+      {
+        "start": [
+          3.25,
+          5.75
+        ],
+        "end": [
+          3.25,
+          6.0
+        ],
+        "width": 0.25,
+        "layer": "F.Cu",
+        "net": "VOUT"
+      },
+      {
+        "start": [
+          3.25,
+          6.0
+        ],
+        "end": [
+          3.0,
+          6.25
+        ],
+        "width": 0.25,
+        "layer": "F.Cu",
+        "net": "VOUT"
+      },
+      {
+        "start": [
+          3.0,
+          6.25
+        ],
+        "end": [
+          3.0,
+          6.5
+        ],
+        "width": 0.25,
+        "layer": "F.Cu",
+        "net": "VOUT"
+      },
+      {
+        "start": [
+          3.0,
+          6.5
+        ],
+        "end": [
+          2.75,
+          6.75
+        ],
+        "width": 0.25,
+        "layer": "F.Cu",
+        "net": "VOUT"
+      },
+      {
+        "start": [
+          2.75,
+          6.75
+        ],
+        "end": [
+          2.75,
+          7.0
+        ],
+        "width": 0.25,
+        "layer": "F.Cu",
+        "net": "VOUT"
+      },
+      {
+        "start": [
+          2.75,
+          7.0
+        ],
+        "end": [
+          2.5,
+          7.25
+        ],
+        "width": 0.25,
+        "layer": "F.Cu",
+        "net": "VOUT"
+      },
+      {
+        "start": [
+          2.5,
+          7.25
+        ],
+        "end": [
+          2.5,
+          7.5
+        ],
+        "width": 0.25,
+        "layer": "F.Cu",
+        "net": "VOUT"
+      }
+    ],
+    "vias": [],
+    "texts": []
+  },
+  "pin_maps": {},
+  "meta": {}
+}

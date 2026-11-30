@@ -1,0 +1,66 @@
+{
+  "name": "pcb-making-tool",
+  "version": "2.1.0",
+  "description": "商业级可编辑 PCB 设计工具：原理图 + 网表联动 + 双层布线 + 嘉立创工艺 DRC/DFM，四种形态（Web/MCP/OpenAPI/CLI）",
+  "keywords": [
+    "pcb",
+    "eda",
+    "schematic",
+    "netlist",
+    "kicad",
+    "gerber",
+    "drc",
+    "dfm",
+    "jlcpcb",
+    "mcp",
+    "coze",
+    "trae"
+  ],
+  "license": "MIT",
+  "author": "Oceaniat",
+  "homepage": "https://github.com/HBrOcean/pcb-making-tool",
+  "repository": {
+    "type": "git",
+    "url": "git+https://github.com/HBrOcean/pcb-making-tool.git"
+  },
+  "bugs": {
+    "url": "https://github.com/HBrOcean/pcb-making-tool/issues"
+  },
+  "bin": {
+    "pcbmt": "bin/pcbmt.js"
+  },
+  "files": [
+    "bin/",
+    "core.py",
+    "project.py",
+    "schematic.py",
+    "toolapi.py",
+    "cli.py",
+    "http_server.py",
+    "mcp_server.py",
+    "build_web.py",
+    "web/",
+    "integrations/",
+    "README.md",
+    "LICENSE",
+    "tests/selftest.py"
+  ],
+  "engines": {
+    "node": ">=14"
+  },
+  "scripts": {
+    "test": "python3 tests/selftest.py",
+    "demo": "python3 cli.py demo --out ./demo_out",
+    "serve": "python3 http_server.py",
+    "mcp": "python3 mcp_server.py",
+    "sch": "echo open web/sch_editor.html"
+  },
+  "os": [
+    "darwin",
+    "linux",
+    "win32"
+  ],
+  "publishConfig": {
+    "access": "public"
+  }
+}

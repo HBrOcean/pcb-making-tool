@@ -1,0 +1,800 @@
+<!DOCTYPE html>
+<html lang="zh-CN">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<title>PCBMT · 原理图编辑器</title>
+<style>
+  :root{
+    --bg:#0c1016; --panel:#141b24; --panel2:#1b2430; --line:#26313e;
+    --txt:#cfd8e3; --muted:#7c8b9c; --acc:#3ddc97; --acc2:#ffd24a;
+    --wire:#3ddc97; --lbl:#4fa8ff; --ink:#e6eef7;
+  }
+  *{box-sizing:border-box}
+  html,body{margin:0;height:100%;overflow:hidden;background:var(--bg);color:var(--txt);
+    font:13px/1.5 -apple-system,"PingFang SC","Microsoft YaHei",system-ui,sans-serif}
+  #app{display:flex;height:100%}
+  aside{background:var(--panel);border-right:1px solid var(--line);display:flex;flex-direction:column;width:200px;flex:0 0 200px}
+  aside#right{border-right:none;border-left:1px solid var(--line);width:280px;flex:0 0 280px}
+  .hd{padding:9px 12px;font-weight:600;font-size:11.5px;letter-spacing:.08em;
+    text-transform:uppercase;color:var(--muted);border-bottom:1px solid var(--line)}
+  .list{overflow:auto;flex:1;padding:6px}
+  .item{padding:5px 8px;border-radius:6px;cursor:pointer;border:1px solid transparent;
+    display:flex;justify-content:space-between;gap:6px;font-size:12px}
+  .item:hover{background:var(--panel2)}
+  .item.on{background:#15352a;border-color:#2c6b52}
+  .item b{font-weight:600;color:#e6eef7}
+  .item span{color:var(--muted);font-size:11px}
+  main{flex:1;display:flex;flex-direction:column;min-width:0;position:relative}
+  #toolbar{display:flex;gap:6px;padding:7px 10px;background:var(--panel);
+    border-bottom:1px solid var(--line);flex-wrap:wrap;align-items:center}
+  button{background:var(--panel2);color:var(--txt);border:1px solid var(--line);
+    padding:5px 10px;border-radius:6px;cursor:pointer;font-size:12px;font-family:inherit}
+  button:hover{background:#243040;border-color:#33465b}
+  button.on{background:#15352a;border-color:var(--acc);color:#8ff0c4}
+  button.warn{background:#3a2412;border-color:#8a5a20;color:#ffcf8a}
+  .sep{width:1px;height:20px;background:var(--line);margin:0 4px}
+  #cv{flex:1;display:block;cursor:crosshair;background:#0a0e13}
+  #status{position:absolute;left:10px;bottom:8px;font-size:11.5px;color:var(--muted);
+    background:rgba(12,16,22,.82);padding:4px 8px;border-radius:5px;pointer-events:none}
+  .kv{display:flex;justify-content:space-between;padding:3px 12px;font-size:12px}
+  .kv b{font-weight:600;color:#e6eef7}
+  .row2{padding:3px 10px;font-size:12px;border-left:3px solid transparent;margin:2px 6px;
+    border-radius:4px;background:#1a1216}
+  .row2.err{border-color:#e04b3a}
+  .row2.warn{border-color:var(--acc2);background:#1c1a12}
+  .row2.ok{border-color:var(--acc);background:#101d17;color:#9df2c9}
+  .netrow{display:flex;justify-content:space-between;padding:3px 10px;font-size:12px;
+    border-bottom:1px solid #1b2430}
+  .netrow b{color:#8ff0c4;font-family:monospace;font-size:11.5px}
+  .netrow span{color:var(--muted);font-size:11px;text-align:right}
+  input[type=text]{background:#0f151d;border:1px solid var(--line);color:var(--txt);
+    border-radius:5px;padding:4px 7px;font:inherit;width:100%}
+  .hint{padding:8px 12px;font-size:11.5px;color:var(--muted);line-height:1.7}
+</style>
+</head>
+<body>
+<div id="app">
+  <aside id="left">
+    <div class="hd">符号库</div>
+    <div class="row" style="padding:6px 10px"><input type="text" id="search" placeholder="搜索符号…"></div>
+    <div class="list" id="symlist"></div>
+  </aside>
+
+  <main>
+    <div id="toolbar">
+      <button id="m-select" class="on">选择</button>
+      <button id="m-place">放置</button>
+      <button id="m-wire">连线</button>
+      <button id="m-label">标签</button>
+      <button id="m-power">电源</button>
+      <button id="m-del">删除</button>
+      <div class="sep"></div>
+      <button id="b-rot">旋转 R</button>
+      <button id="b-erc">ERC</button>
+      <button id="b-net">网表</button>
+      <button id="b-fit">适应</button>
+      <div class="sep"></div>
+      <button id="b-demo">示例</button>
+      <button id="b-clear">清空</button>
+      <div class="sep"></div>
+      <button id="b-json">导出 JSON</button>
+      <button id="b-svg">导出 SVG</button>
+      <button id="b-netfile">导出网表</button>
+      <button id="b-open">导入</button>
+      <input type="file" id="file" accept=".json" style="display:none">
+      <button id="b-sync" class="warn">同步到 PCB</button>
+    </div>
+    <canvas id="cv"></canvas>
+    <div id="status">就绪 · 网格 1.27mm · 滚轮缩放，中键平移</div>
+  </main>
+
+  <aside id="right">
+    <div class="hd">原理图信息</div>
+    <div id="info"></div>
+    <div class="hd" style="margin-top:4px">网表 <span id="netcount" style="float:right;color:#8ff0c4">0</span></div>
+    <div class="list" id="netbox"><div class="hint">点「网表」生成。</div></div>
+    <div class="hd" style="margin-top:4px">ERC</div>
+    <div class="list" id="drcbox"><div class="hint">点「ERC」检查悬空引脚、电源短路等。</div></div>
+  </aside>
+</div>
+
+<script>
+"use strict";
+/* ============ 符号库（由 build_web.py 注入） ============ */
+const SYMBOLS = /*__SYMBOLS__*/{"AND2":{"desc":"与门","w":15,"h":8,"ref_pre":"U","pins":[["1","A",-7.5,-2.0,"right","input"],["2","B",-7.5,2.0,"right","input"],["3","Y",7.5,0,"left","output"]],"body":[["poly",-5,-4,-1,-4,1.5,-2.6,2.6,0,1.5,2.6,-1,4,-5,4,-5,-4],["line",-5,-4,-5,4]]},"BUZZER":{"desc":"蜂鸣器","w":10,"h":9,"ref_pre":"BZ","pins":[["1","+",-6,0,"right","passive"],["2","-",6,0,"left","passive"]],"body":[["arc",0,2.4,4.2,180,360],["line",-4.2,2.4,4.2,2.4],["text",0,0.6,"BZ",1.4]]},"C":{"desc":"无极性电容","w":4.4,"h":10,"ref_pre":"C","pins":[["1","~",0,-4,"down","passive"],["2","~",0,4,"up","passive"]],"body":[["line",-2.2,-1.0,2.2,-1.0],["line",-2.2,1.0,2.2,1.0]]},"CONN_10":{"desc":"10 针连接器","w":8,"h":26.86,"ref_pre":"J","pins":[["1","Pin1",-6.0,-11.43,"right","passive"],["2","Pin2",-6.0,-8.89,"right","passive"],["3","Pin3",-6.0,-6.35,"right","passive"],["4","Pin4",-6.0,-3.8099999999999996,"right","passive"],["5","Pin5",-6.0,-1.2699999999999996,"right","passive"],["6","Pin6",-6.0,1.2699999999999996,"right","passive"],["7","Pin7",-6.0,3.8100000000000005,"right","passive"],["8","Pin8",-6.0,6.350000000000001,"right","passive"],["9","Pin9",-6.0,8.89,"right","passive"],["10","Pin10",-6.0,11.43,"right","passive"]],"body":[["rect",-3.0,-12.7,4.0,25.4]]},"CONN_2":{"desc":"2 针连接器","w":8,"h":6.54,"ref_pre":"J","pins":[["1","Pin1",-6.0,-1.27,"right","passive"],["2","Pin2",-6.0,1.27,"right","passive"]],"body":[["rect",-3.0,-2.54,4.0,5.08]]},"CONN_3":{"desc":"3 针连接器","w":8,"h":9.08,"ref_pre":"J","pins":[["1","Pin1",-6.0,-2.54,"right","passive"],["2","Pin2",-6.0,0.0,"right","passive"],["3","Pin3",-6.0,2.54,"right","passive"]],"body":[["rect",-3.0,-3.81,4.0,7.62]]},"CONN_4":{"desc":"4 针连接器","w":8,"h":11.620000000000001,"ref_pre":"J","pins":[["1","Pin1",-6.0,-3.81,"right","passive"],["2","Pin2",-6.0,-1.27,"right","passive"],["3","Pin3",-6.0,1.27,"right","passive"],["4","Pin4",-6.0,3.81,"right","passive"]],"body":[["rect",-3.0,-5.08,4.0,10.16]]},"CONN_5":{"desc":"5 针连接器","w":8,"h":14.16,"ref_pre":"J","pins":[["1","Pin1",-6.0,-5.08,"right","passive"],["2","Pin2",-6.0,-2.54,"right","passive"],["3","Pin3",-6.0,0.0,"right","passive"],["4","Pin4",-6.0,2.54,"right","passive"],["5","Pin5",-6.0,5.08,"right","passive"]],"body":[["rect",-3.0,-6.35,4.0,12.7]]},"CONN_6":{"desc":"6 针连接器","w":8,"h":16.7,"ref_pre":"J","pins":[["1","Pin1",-6.0,-6.35,"right","passive"],["2","Pin2",-6.0,-3.8099999999999996,"right","passive"],["3","Pin3",-6.0,-1.2699999999999996,"right","passive"],["4","Pin4",-6.0,1.2700000000000005,"right","passive"],["5","Pin5",-6.0,3.8100000000000005,"right","passive"],["6","Pin6",-6.0,6.35,"right","passive"]],"body":[["rect",-3.0,-7.619999999999999,4.0,15.239999999999998]]},"CONN_8":{"desc":"8 针连接器","w":8,"h":21.78,"ref_pre":"J","pins":[["1","Pin1",-6.0,-8.89,"right","passive"],["2","Pin2",-6.0,-6.3500000000000005,"right","passive"],["3","Pin3",-6.0,-3.8100000000000005,"right","passive"],["4","Pin4",-6.0,-1.2700000000000005,"right","passive"],["5","Pin5",-6.0,1.2699999999999996,"right","passive"],["6","Pin6",-6.0,3.8099999999999987,"right","passive"],["7","Pin7",-6.0,6.35,"right","passive"],["8","Pin8",-6.0,8.89,"right","passive"]],"body":[["rect",-3.0,-10.16,4.0,20.32]]},"CP":{"desc":"有极性电容","w":4.4,"h":10,"ref_pre":"C","pins":[["1","+",0,-4,"down","passive"],["2","-",0,4,"up","passive"]],"body":[["line",-2.2,-1.2,2.2,-1.2],["poly",-2.2,1.6,2.2,1.6],["line",-1.2,0.4,1.2,0.4],["text",-3.6,-1.2,"+",1.6]]},"D":{"desc":"二极管","w":4,"h":12,"ref_pre":"D","pins":[["1","A",0,-5,"down","passive"],["2","K",0,5,"up","passive"]],"body":[["poly",-2.0,-1.5,2.0,-1.5,0.0,1.8,-2.0,-1.5],["line",-2.0,1.8,2.0,1.8]]},"D_SCHOTTKY":{"desc":"肖特基二极管","w":4,"h":12,"ref_pre":"D","pins":[["1","A",0,-5,"down","passive"],["2","K",0,5,"up","passive"]],"body":[["poly",-2.0,-1.5,2.0,-1.5,0.0,1.8,-2.0,-1.5],["poly",-2.2,1.8,-2.0,1.8,-2.0,2.2],["line",-2.0,1.8,2.0,1.8],["poly",2.0,1.8,2.0,1.4],["poly",2.0,1.8,2.4,1.8]]},"D_ZENER":{"desc":"稳压二极管","w":4,"h":12,"ref_pre":"D","pins":[["1","A",0,-5,"down","passive"],["2","K",0,5,"up","passive"]],"body":[["poly",-2.0,-1.5,2.0,-1.5,0.0,1.8,-2.0,-1.5],["poly",-2.4,1.4,-2.0,1.8,2.0,1.8,2.4,2.2]]},"FUSE":{"desc":"保险丝","w":2.4,"h":12,"ref_pre":"F","pins":[["1","~",0,-5,"down","passive"],["2","~",0,5,"up","passive"]],"body":[["rect",-1.2,-3.0,2.4,6.0],["line",0,-5,0,5]]},"GND":{"desc":"地","w":5,"h":5,"ref_pre":"#PWR","pins":[["1","GND",0,0,"up","power"]],"body":[["line",0,0,0,2.0],["line",-2.6,2.0,2.6,2.0],["line",-1.7,3.2,1.7,3.2],["line",-0.8,4.4,0.8,4.4]]},"IC_14":{"desc":"14 脚 IC","w":20.0,"h":20.32,"ref_pre":"U","pins":[["1","P1",-9.8,-7.62,"right","bidirectional"],["2","P2",-9.8,-5.08,"right","bidirectional"],["3","P3",-9.8,-2.54,"right","bidirectional"],["4","P4",-9.8,0.0,"right","bidirectional"],["5","P5",-9.8,2.54,"right","bidirectional"],["6","P6",-9.8,5.079999999999999,"right","bidirectional"],["7","P7",-9.8,7.62,"right","bidirectional"],["8","P8",9.8,7.62,"left","bidirectional"],["9","P9",9.8,5.079999999999999,"left","bidirectional"],["10","P10",9.8,2.54,"left","bidirectional"],["11","P11",9.8,0.0,"left","bidirectional"],["12","P12",9.8,-2.54,"left","bidirectional"],["13","P13",9.8,-5.08,"left","bidirectional"],["14","P14",9.8,-7.62,"left","bidirectional"]],"body":[["rect",-6.0,-10.16,12.0,20.32]]},"IC_16":{"desc":"16 脚 IC","w":20.0,"h":22.86,"ref_pre":"U","pins":[["1","P1",-9.8,-8.89,"right","bidirectional"],["2","P2",-9.8,-6.3500000000000005,"right","bidirectional"],["3","P3",-9.8,-3.8100000000000005,"right","bidirectional"],["4","P4",-9.8,-1.2700000000000005,"right","bidirectional"],["5","P5",-9.8,1.2699999999999996,"right","bidirectional"],["6","P6",-9.8,3.8099999999999987,"right","bidirectional"],["7","P7",-9.8,6.35,"right","bidirectional"],["8","P8",-9.8,8.89,"right","bidirectional"],["9","P9",9.8,8.89,"left","bidirectional"],["10","P10",9.8,6.35,"left","bidirectional"],["11","P11",9.8,3.8099999999999987,"left","bidirectional"],["12","P12",9.8,1.2699999999999996,"left","bidirectional"],["13","P13",9.8,-1.2700000000000005,"left","bidirectional"],["14","P14",9.8,-3.8100000000000005,"left","bidirectional"],["15","P15",9.8,-6.3500000000000005,"left","bidirectional"],["16","P16",9.8,-8.89,"left","bidirectional"]],"body":[["rect",-6.0,-11.43,12.0,22.86]]},"IC_20":{"desc":"20 脚 IC","w":20.0,"h":27.94,"ref_pre":"U","pins":[["1","P1",-9.8,-11.43,"right","bidirectional"],["2","P2",-9.8,-8.89,"right","bidirectional"],["3","P3",-9.8,-6.35,"right","bidirectional"],["4","P4",-9.8,-3.8099999999999996,"right","bidirectional"],["5","P5",-9.8,-1.2699999999999996,"right","bidirectional"],["6","P6",-9.8,1.2699999999999996,"right","bidirectional"],["7","P7",-9.8,3.8100000000000005,"right","bidirectional"],["8","P8",-9.8,6.350000000000001,"right","bidirectional"],["9","P9",-9.8,8.89,"right","bidirectional"],["10","P10",-9.8,11.43,"right","bidirectional"],["11","P11",9.8,11.43,"left","bidirectional"],["12","P12",9.8,8.89,"left","bidirectional"],["13","P13",9.8,6.350000000000001,"left","bidirectional"],["14","P14",9.8,3.8100000000000005,"left","bidirectional"],["15","P15",9.8,1.2699999999999996,"left","bidirectional"],["16","P16",9.8,-1.2699999999999996,"left","bidirectional"],["17","P17",9.8,-3.8099999999999996,"left","bidirectional"],["18","P18",9.8,-6.35,"left","bidirectional"],["19","P19",9.8,-8.89,"left","bidirectional"],["20","P20",9.8,-11.43,"left","bidirectional"]],"body":[["rect",-6.0,-13.97,12.0,27.94]]},"IC_24":{"desc":"24 脚 IC","w":20.0,"h":33.02,"ref_pre":"U","pins":[["1","P1",-9.8,-13.97,"right","bidirectional"],["2","P2",-9.8,-11.43,"right","bidirectional"],["3","P3",-9.8,-8.89,"right","bidirectional"],["4","P4",-9.8,-6.3500000000000005,"right","bidirectional"],["5","P5",-9.8,-3.8100000000000005,"right","bidirectional"],["6","P6",-9.8,-1.2700000000000014,"right","bidirectional"],["7","P7",-9.8,1.2699999999999996,"right","bidirectional"],["8","P8",-9.8,3.8100000000000005,"right","bidirectional"],["9","P9",-9.8,6.35,"right","bidirectional"],["10","P10",-9.8,8.889999999999999,"right","bidirectional"],["11","P11",-9.8,11.429999999999998,"right","bidirectional"],["12","P12",-9.8,13.97,"right","bidirectional"],["13","P13",9.8,13.97,"left","bidirectional"],["14","P14",9.8,11.429999999999998,"left","bidirectional"],["15","P15",9.8,8.889999999999999,"left","bidirectional"],["16","P16",9.8,6.35,"left","bidirectional"],["17","P17",9.8,3.8100000000000005,"left","bidirectional"],["18","P18",9.8,1.2699999999999996,"left","bidirectional"],["19","P19",9.8,-1.2700000000000014,"left","bidirectional"],["20","P20",9.8,-3.8100000000000005,"left","bidirectional"],["21","P21",9.8,-6.3500000000000005,"left","bidirectional"],["22","P22",9.8,-8.89,"left","bidirectional"],["23","P23",9.8,-11.43,"left","bidirectional"],["24","P24",9.8,-13.97,"left","bidirectional"]],"body":[["rect",-6.0,-16.51,12.0,33.02]]},"IC_28":{"desc":"28 脚 IC","w":20.0,"h":38.1,"ref_pre":"U","pins":[["1","P1",-9.8,-16.51,"right","bidirectional"],["2","P2",-9.8,-13.970000000000002,"right","bidirectional"],["3","P3",-9.8,-11.430000000000001,"right","bidirectional"],["4","P4",-9.8,-8.89,"right","bidirectional"],["5","P5",-9.8,-6.350000000000001,"right","bidirectional"],["6","P6",-9.8,-3.8100000000000023,"right","bidirectional"],["7","P7",-9.8,-1.2700000000000014,"right","bidirectional"],["8","P8",-9.8,1.2699999999999996,"right","bidirectional"],["9","P9",-9.8,3.8099999999999987,"right","bidirectional"],["10","P10",-9.8,6.349999999999998,"right","bidirectional"],["11","P11",-9.8,8.889999999999997,"right","bidirectional"],["12","P12",-9.8,11.43,"right","bidirectional"],["13","P13",-9.8,13.969999999999999,"right","bidirectional"],["14","P14",-9.8,16.51,"right","bidirectional"],["15","P15",9.8,16.51,"left","bidirectional"],["16","P16",9.8,13.969999999999999,"left","bidirectional"],["17","P17",9.8,11.43,"left","bidirectional"],["18","P18",9.8,8.889999999999997,"left","bidirectional"],["19","P19",9.8,6.349999999999998,"left","bidirectional"],["20","P20",9.8,3.8099999999999987,"left","bidirectional"],["21","P21",9.8,1.2699999999999996,"left","bidirectional"],["22","P22",9.8,-1.2700000000000014,"left","bidirectional"],["23","P23",9.8,-3.8100000000000023,"left","bidirectional"],["24","P24",9.8,-6.350000000000001,"left","bidirectional"],["25","P25",9.8,-8.89,"left","bidirectional"],["26","P26",9.8,-11.430000000000001,"left","bidirectional"],["27","P27",9.8,-13.970000000000002,"left","bidirectional"],["28","P28",9.8,-16.51,"left","bidirectional"]],"body":[["rect",-6.0,-19.05,12.0,38.1]]},"IC_6":{"desc":"6 脚 IC","w":20.0,"h":10.16,"ref_pre":"U","pins":[["1","P1",-9.8,-2.54,"right","bidirectional"],["2","P2",-9.8,0.0,"right","bidirectional"],["3","P3",-9.8,2.54,"right","bidirectional"],["4","P4",9.8,2.54,"left","bidirectional"],["5","P5",9.8,0.0,"left","bidirectional"],["6","P6",9.8,-2.54,"left","bidirectional"]],"body":[["rect",-6.0,-5.08,12.0,10.16]]},"IC_8":{"desc":"8 脚 IC","w":20.0,"h":12.7,"ref_pre":"U","pins":[["1","P1",-9.8,-3.81,"right","bidirectional"],["2","P2",-9.8,-1.27,"right","bidirectional"],["3","P3",-9.8,1.27,"right","bidirectional"],["4","P4",-9.8,3.81,"right","bidirectional"],["5","P5",9.8,3.81,"left","bidirectional"],["6","P6",9.8,1.27,"left","bidirectional"],["7","P7",9.8,-1.27,"left","bidirectional"],["8","P8",9.8,-3.81,"left","bidirectional"]],"body":[["rect",-6.0,-6.35,12.0,12.7]]},"L":{"desc":"电感","w":3,"h":12,"ref_pre":"L","pins":[["1","~",0,-5,"down","passive"],["2","~",0,5,"up","passive"]],"body":[["arc",0,-3.0,1.5,180,0],["arc",0,-1.0,1.5,180,0],["arc",0,1.0,1.5,180,0],["arc",0,3.0,1.5,180,0]]},"LED":{"desc":"发光二极管","w":4,"h":12,"ref_pre":"D","pins":[["1","A",0,-5,"down","passive"],["2","K",0,5,"up","passive"]],"body":[["poly",-2.0,-1.5,2.0,-1.5,0.0,1.8,-2.0,-1.5],["line",-2.0,1.8,2.0,1.8],["line",2.2,-2.2,4.0,-3.6],["poly",4.0,-3.6,2.9,-3.4,3.8,-2.5,4.0,-3.6],["line",2.2,0.2,4.0,-1.2],["poly",4.0,-1.2,2.9,-1.0,3.8,-0.1,4.0,-1.2]]},"MOUNT_HOLE":{"desc":"安装孔","w":5,"h":5,"ref_pre":"H","pins":[],"body":[["circle",0,0,2.2]]},"NAND2":{"desc":"与非门","w":15,"h":8,"ref_pre":"U","pins":[["1","A",-7.5,-2.0,"right","input"],["2","B",-7.5,2.0,"right","input"],["3","Y",7.5,0,"left","output"]],"body":[["poly",-5,-4,-1,-4,1.5,-2.6,2.6,0,1.5,2.6,-1,4,-5,4,-5,-4],["line",-5,-4,-5,4],["circle",3.3,0,0.7]]},"NOT":{"desc":"非门","w":15,"h":7,"ref_pre":"U","pins":[["1","A",-7.5,0,"right","input"],["2","Y",7.5,0,"left","output"]],"body":[["poly",-4,-3.5,-4,3.5,3.2,0,-4,-3.5],["circle",3.9,0,0.8]]},"OPAMP":{"desc":"运算放大器","w":15,"h":15,"ref_pre":"U","pins":[["3","+",-7.5,2.5,"right","input"],["2","-",-7.5,-2.5,"right","input"],["1","OUT",7.5,0,"left","output"],["8","V+",0,-7.5,"down","power"],["4","V-",0,7.5,"up","power"]],"body":[["poly",-5,-5,-5,5,5,0,-5,-5],["text",-3.2,3.2,"+",1.8],["text",-3.2,-2.0,"-",1.8]]},"OR2":{"desc":"或门","w":15,"h":8,"ref_pre":"U","pins":[["1","A",-7.5,-2.0,"right","input"],["2","B",-7.5,2.0,"right","input"],["3","Y",7.5,0,"left","output"]],"body":[["poly",-5,-4,-2.2,-4,1.2,-2.4,2.6,0,1.2,2.4,-2.2,4,-5,4,-5,-4],["arc",-4.6,0,4.3,90,270]]},"Q_NMOS":{"desc":"N 沟道 MOS","w":8,"h":12,"ref_pre":"Q","pins":[["1","G",-5,0,"right","input"],["2","D",2.5,-5,"down","passive"],["3","S",2.5,5,"up","passive"]],"body":[["line",-2.0,-2.6,-2.0,2.6],["line",-1.2,-2.6,-1.2,-0.8],["line",-1.2,-0.4,-1.2,0.4],["line",-1.2,0.8,-1.2,2.6],["line",-1.2,-2.0,1.6,-2.0],["line",1.6,-2.0,1.6,-5],["line",-1.2,2.0,1.6,2.0],["line",1.6,2.0,1.6,5],["line",-1.2,0,1.6,0],["poly",1.6,0,0.4,-0.7,0.4,0.7,1.6,0]]},"Q_NPN":{"desc":"NPN 三极管","w":8,"h":12,"ref_pre":"Q","pins":[["2","B",-5,0,"right","input"],["1","C",2.5,-5,"down","passive"],["3","E",2.5,5,"up","passive"]],"body":[["circle",0,0,3.0],["line",-1.6,-1.6,-1.6,1.6],["line",-1.6,0,1.2,-2.2],["line",1.2,-2.2,1.2,-5],["line",-1.6,0,1.2,2.2],["line",1.2,2.2,1.2,5],["poly",1.2,2.2,2.4,1.6,2.4,2.8,1.2,2.2]]},"Q_PMOS":{"desc":"P 沟道 MOS","w":8,"h":12,"ref_pre":"Q","pins":[["1","G",-5,0,"right","input"],["2","S",2.5,-5,"down","passive"],["3","D",2.5,5,"up","passive"]],"body":[["line",-2.0,-2.6,-2.0,2.6],["line",-1.2,-2.6,-1.2,-0.8],["line",-1.2,-0.4,-1.2,0.4],["line",-1.2,0.8,-1.2,2.6],["line",-1.2,-2.0,1.6,-2.0],["line",1.6,-2.0,1.6,-5],["line",-1.2,2.0,1.6,2.0],["line",1.6,2.0,1.6,5],["line",-1.2,0,1.6,0],["poly",1.6,0,0.4,-0.7,0.4,0.7,1.6,0]]},"Q_PNP":{"desc":"PNP 三极管","w":8,"h":12,"ref_pre":"Q","pins":[["2","B",-5,0,"right","input"],["1","C",2.5,5,"up","passive"],["3","E",2.5,-5,"down","passive"]],"body":[["circle",0,0,3.0],["line",-1.6,-1.6,-1.6,1.6],["line",-1.6,0,1.2,-2.2],["line",1.2,-2.2,1.2,-5],["line",-1.6,0,1.2,2.2],["line",1.2,2.2,1.2,5],["poly",1.2,-2.2,2.4,-1.6,2.4,-2.8,1.2,-2.2]]},"R":{"desc":"电阻","w":2,"h":12,"ref_pre":"R","pins":[["1","~",0,-5,"down","passive"],["2","~",0,5,"up","passive"]],"body":[["rect",-1.0,-2.5,2.0,5.0]]},"REG3":{"desc":"三端稳压器","w":16,"h":14,"ref_pre":"U","pins":[["1","IN",-8,0,"right","power"],["2","GND",0,7,"up","power"],["3","OUT",8,0,"left","power"]],"body":[["rect",-4.5,-3.5,9,7],["text",0,1.0,"REG",1.3]]},"SW_PUSH":{"desc":"轻触开关","w":12,"h":8,"ref_pre":"SW","pins":[["1","A",-6,0,"right","passive"],["2","B",6,0,"left","passive"]],"body":[["circle",-3.4,0,0.7],["circle",3.4,0,0.7],["line",-3.4,-1.2,3.4,-1.2],["line",0,-1.2,0,-3.0]]},"SW_SPDT":{"desc":"单刀双掷开关","w":12,"h":10,"ref_pre":"SW","pins":[["2","COM",-6,0,"right","passive"],["1","NO",6,-2.54,"left","passive"],["3","NC",6,2.54,"left","passive"]],"body":[["circle",-3.4,0,0.7],["circle",3.4,-2.54,0.7],["circle",3.4,2.54,0.7],["line",-2.8,0,2.8,-2.0]]},"TESTPOINT":{"desc":"测试点","w":4,"h":4,"ref_pre":"TP","pins":[["1","TP",0,0,"up","passive"]],"body":[["circle",0,-1.6,1.6]]},"VCC":{"desc":"电源（正）","w":5,"h":5,"ref_pre":"#PWR","pins":[["1","VCC",0,0,"down","power"]],"body":[["line",0,0,0,-2.5],["line",-2.5,-2.5,2.5,-2.5],["text",0,-4.2,"VCC",1.4]]},"XOR2":{"desc":"异或门","w":15,"h":8,"ref_pre":"U","pins":[["1","A",-7.5,-2.0,"right","input"],["2","B",-7.5,2.0,"right","input"],["3","Y",7.5,0,"left","output"]],"body":[["poly",-5,-4,-2.2,-4,1.2,-2.4,2.6,0,1.2,2.4,-2.2,4,-5,4,-5,-4],["arc",-4.6,0,4.3,90,270],["arc",-6.0,0,4.6,90,270]]},"XTAL":{"desc":"晶振（2 脚）","w":10,"h":8,"ref_pre":"Y","pins":[["1","X1",-5,0,"right","passive"],["2","X2",5,0,"left","passive"]],"body":[["line",-2.5,-3,-2.5,3],["line",2.5,-3,2.5,3],["rect",-1.2,-2.2,2.4,4.4]]},"XTAL4":{"desc":"晶振（4 脚）","w":12,"h":10,"ref_pre":"Y","pins":[["1","X1",-6,-2.54,"right","passive"],["3","X2",6,-2.54,"left","passive"],["2","GND",-6,2.54,"right","passive"],["4","GND",6,2.54,"left","passive"]],"body":[["rect",-3.4,-3.8,6.8,7.6],["line",-2.4,-2.4,2.4,-2.4],["line",2.4,-2.4,2.4,2.4],["line",2.4,2.4,-2.4,2.4],["line",-2.4,2.4,-2.4,-2.4]]}};
+
+/* ============ 状态 ============ */
+const S = {
+  sch: null, mode: "select", scale: 5, ox: 0, oy: 0,
+  sel: null, ghost: null, wire: null, labelText: "", grid: 1.27,
+  drag: null, pan: null, mouse: {x:0,y:0}, nets: null, erc: null
+};
+const cv = document.getElementById("cv"), ctx = cv.getContext("2d");
+
+/* ============ 数据结构 ============ */
+function emptySch(name){
+  return {name:name||"schematic", version:"2.0.0", sheets:[{
+    name:"Sheet1", width:210, height:148,
+    components:[], wires:[], junctions:[], labels:[], glabels:[], powers:[], texts:[]
+  }]};
+}
+function sheet(){ return S.sch.sheets[0]; }
+function symInfo(k){ return SYMBOLS[k]; }
+
+/* ============ 几何 ============ */
+function rotPt(px,py,deg){
+  if(!deg) return [px,py];
+  const r=deg*Math.PI/180, c=Math.cos(r), s=Math.sin(r);
+  return [px*c-py*s, px*s+py*c];
+}
+function pinWorld(c, pin){
+  let px = pin[2], py = pin[3];
+  if(c.mirror) px = -px;
+  const [rx,ry] = rotPt(px,py,c.rotation||0);
+  return [c.x+rx, c.y+ry];
+}
+const PIN_DIR = {down:[0,2.54], up:[0,-2.54], left:[-2.54,0], right:[2.54,0]};
+
+function sx(x){ return S.ox + x*S.scale; }
+function sy(y){ return S.oy + y*S.scale; }
+function wx(x){ return (x-S.ox)/S.scale; }
+function wy(y){ return (y-S.oy)/S.scale; }
+function snap(v){ return Math.round(v/S.grid)*S.grid; }
+
+/* ============ 渲染 ============ */
+function resize(){
+  const r=cv.getBoundingClientRect(), dpr=window.devicePixelRatio||1;
+  cv.width=r.width*dpr; cv.height=r.height*dpr;
+  ctx.setTransform(dpr,0,0,dpr,0,0);
+  draw();
+}
+function draw(){
+  const W=cv.clientWidth, H=cv.clientHeight;
+  ctx.clearRect(0,0,W,H);
+  ctx.fillStyle="#0a0e13"; ctx.fillRect(0,0,W,H);
+  const sh=sheet(); if(!sh) return;
+
+  // 网格
+  ctx.strokeStyle="#131b24"; ctx.lineWidth=1;
+  const g=10;
+  for(let x=0;x<=sh.width;x+=g){ ctx.beginPath(); ctx.moveTo(sx(x),sy(0)); ctx.lineTo(sx(x),sy(sh.height)); ctx.stroke(); }
+  for(let y=0;y<=sh.height;y+=g){ ctx.beginPath(); ctx.moveTo(sx(0),sy(y)); ctx.lineTo(sx(sh.width),sy(y)); ctx.stroke(); }
+  // 图框
+  ctx.strokeStyle="#2a3a4c"; ctx.lineWidth=1.5;
+  ctx.strokeRect(sx(5),sy(5),(sh.width-10)*S.scale,(sh.height-10)*S.scale);
+
+  ctx.save();
+  ctx.translate(S.ox,S.oy); ctx.scale(S.scale,S.scale);
+
+  // 导线
+  ctx.strokeStyle="#3ddc97"; ctx.lineWidth=0.35; ctx.lineCap="round";
+  for(const w of sh.wires){
+    ctx.beginPath(); ctx.moveTo(w.start[0],w.start[1]); ctx.lineTo(w.end[0],w.end[1]); ctx.stroke();
+  }
+  // 结点
+  ctx.fillStyle="#3ddc97";
+  for(const j of sh.junctions){ ctx.beginPath(); ctx.arc(j.x,j.y,0.45,0,7); ctx.fill(); }
+
+  // 元件
+  for(const c of sh.components) drawSymbol(c);
+
+  // 标签
+  for(const lb of sh.labels){
+    ctx.fillStyle="#4fa8ff"; ctx.font="2px ui-monospace,monospace"; ctx.textAlign="left";
+    ctx.fillText(lb.text, lb.x, lb.y-0.8);
+  }
+  for(const lb of sh.glabels){
+    ctx.fillStyle="rgba(79,168,255,.55)";
+    ctx.beginPath();
+    ctx.moveTo(lb.x,lb.y-1.4); ctx.lineTo(lb.x+1.4,lb.y); ctx.lineTo(lb.x,lb.y+1.4); ctx.lineTo(lb.x-1.4,lb.y);
+    ctx.closePath(); ctx.fill();
+    ctx.fillStyle="#4fa8ff"; ctx.font="2px ui-monospace,monospace";
+    ctx.fillText(lb.text, lb.x+1.9, lb.y+0.7);
+  }
+  // 电源
+  for(const p of sh.powers){
+    ctx.strokeStyle="#e6eef7"; ctx.lineWidth=0.3;
+    if(p.kind==="GND"){
+      ctx.beginPath(); ctx.moveTo(p.x,p.y); ctx.lineTo(p.x,p.y+2); ctx.stroke();
+      ctx.beginPath(); ctx.moveTo(p.x-2.6,p.y+2); ctx.lineTo(p.x+2.6,p.y+2); ctx.stroke();
+      ctx.beginPath(); ctx.moveTo(p.x-1.7,p.y+3.2); ctx.lineTo(p.x+1.7,p.y+3.2); ctx.stroke();
+      ctx.beginPath(); ctx.moveTo(p.x-0.8,p.y+4.4); ctx.lineTo(p.x+0.8,p.y+4.4); ctx.stroke();
+    } else {
+      ctx.beginPath(); ctx.moveTo(p.x,p.y); ctx.lineTo(p.x,p.y-2.5); ctx.stroke();
+      ctx.beginPath(); ctx.moveTo(p.x-2.5,p.y-2.5); ctx.lineTo(p.x+2.5,p.y-2.5); ctx.stroke();
+    }
+    ctx.fillStyle="#4fa8ff"; ctx.font="2px ui-monospace,monospace";
+    ctx.fillText(p.net, p.x+3.4, p.y+ (p.kind==="GND"?3:-1.6));
+  }
+  // 文字
+  ctx.fillStyle="#cfd8e3";
+  for(const t of sh.texts){
+    ctx.font=`${t.size||1.8}px ui-monospace,monospace`;
+    ctx.fillText(t.text, t.x, t.y);
+  }
+
+  // 选中高亮
+  if(S.sel&&S.sel.type==="comp"){
+    const c=sh.components.find(x=>x.ref===S.sel.ref);
+    if(c){ const info=symInfo(c.symbol);
+      if(info){ ctx.strokeStyle="#3ddc97"; ctx.lineWidth=0.15; ctx.setLineDash([0.8,0.6]);
+        ctx.strokeRect(c.x-info.w/2-1, c.y-info.h/2-1, info.w+2, info.h+2);
+        ctx.setLineDash([]); } }
+  }
+  // 放置预览
+  if(S.mode==="place"&&S.ghost){
+    const info=symInfo(S.ghost.symbol);
+    if(info){
+      ctx.save(); ctx.globalAlpha=.55;
+      ctx.translate(S.ghost.x,S.ghost.y); ctx.rotate((S.ghost.rotation||0)*Math.PI/180);
+      drawPrims(info.body, "#3ddc97"); drawPins(info, "#3ddc97");
+      ctx.restore();
+    }
+  }
+  // 连线预览
+  if(S.mode==="wire"&&S.wire){
+    ctx.strokeStyle="#3ddc97"; ctx.lineWidth=0.25; ctx.setLineDash([0.8,0.6]);
+    ctx.beginPath(); ctx.moveTo(S.wire[0],S.wire[1]);
+    ctx.lineTo(snap(wx(S.mouse.x)), snap(wy(S.mouse.y))); ctx.stroke();
+    ctx.setLineDash([]);
+  }
+  ctx.restore();
+
+  // 屏幕坐标文字（不缩放）
+  ctx.textAlign="left";
+}
+
+function drawPrims(body, color){
+  ctx.strokeStyle=color; ctx.lineWidth=0.3; ctx.fillStyle="none";
+  for(const p of body){
+    const k=p[0];
+    if(k==="line"){ ctx.beginPath(); ctx.moveTo(p[1],p[2]); ctx.lineTo(p[3],p[4]); ctx.stroke(); }
+    else if(k==="rect"){ ctx.strokeRect(p[1],p[2],p[3],p[4]); }
+    else if(k==="circle"){ ctx.beginPath(); ctx.arc(p[1],p[2],p[3],0,7); ctx.stroke(); }
+    else if(k==="arc"){ ctx.beginPath(); ctx.arc(p[1],p[2],p[3],p[4]*Math.PI/180,p[5]*Math.PI/180); ctx.stroke(); }
+    else if(k==="poly"){
+      const pts=p.slice(1);
+      ctx.beginPath(); ctx.moveTo(pts[0],pts[1]);
+      for(let i=2;i<pts.length;i+=2) ctx.lineTo(pts[i],pts[i+1]);
+      ctx.stroke();
+    } else if(k==="text"){
+      ctx.fillStyle=color; ctx.font=`${p[4]}px ui-monospace,monospace`; ctx.textAlign="center";
+      ctx.fillText(p[3], p[1], p[2]); ctx.fillStyle="none"; ctx.textAlign="left";
+    }
+  }
+}
+function drawPins(info, color){
+  ctx.strokeStyle=color; ctx.lineWidth=0.3; ctx.fillStyle=color;
+  for(const pin of info.pins){
+    const d=PIN_DIR[pin[4]]||[0,0];
+    ctx.beginPath(); ctx.moveTo(pin[2],pin[3]); ctx.lineTo(pin[2]+d[0],pin[3]+d[1]); ctx.stroke();
+    ctx.beginPath(); ctx.arc(pin[2],pin[3],0.22,0,7); ctx.fill();
+  }
+}
+function drawSymbol(c){
+  const info=symInfo(c.symbol); if(!info) return;
+  ctx.save();
+  ctx.translate(c.x,c.y); ctx.rotate((c.rotation||0)*Math.PI/180);
+  if(c.mirror) ctx.scale(-1,1);
+  drawPrims(info.body,"#e6eef7");
+  drawPins(info,"#e6eef7");
+  ctx.restore();
+  // 位号/值（不随旋转）
+  ctx.fillStyle="#e6eef7"; ctx.font="2.1px ui-monospace,monospace"; ctx.textAlign="left";
+  ctx.fillText(c.ref, c.x+info.w/2+1.2, c.y-info.h/2);
+  ctx.fillStyle="#7c8b9c"; ctx.font="1.7px ui-monospace,monospace";
+  ctx.fillText(c.value||"", c.x+info.w/2+1.2, c.y-info.h/2+2.4);
+}
+
+/* ============ 网表求解（与 Python 内核同逻辑） ============ */
+function solve(sh){
+  const TOL=0.05;
+  const parent=[], nodes=[];
+  const find=k=>{ while(parent[k]!==k){ parent[k]=parent[parent[k]]; k=parent[k]; } return k; };
+  const uni=(a,b)=>{ const ra=find(a), rb=find(b); if(ra!==rb) parent[rb]=ra; };
+  const add=p=>{ parent.push(parent.length); nodes.push(p); return parent.length-1; };
+
+  const wi = sh.wires.map(w=>add({kind:"wire"}));
+  const ptSeg=(px,py,w)=>{
+    const ax=w.start[0], ay=w.start[1], bx=w.end[0], by=w.end[1];
+    const dx=bx-ax, dy=by-ay, l2=dx*dx+dy*dy;
+    if(l2<1e-12) return Math.hypot(px-ax,py-ay);
+    let t=((px-ax)*dx+(py-ay)*dy)/l2; t=Math.max(0,Math.min(1,t));
+    return Math.hypot(px-(ax+t*dx), py-(ay+t*dy));
+  };
+  // wire-wire
+  for(let i=0;i<sh.wires.length;i++)for(let j=i+1;j<sh.wires.length;j++){
+    const a=sh.wires[i], b=sh.wires[j];
+    const same = [[a.start,b.start],[a.start,b.end],[a.end,b.start],[a.end,b.end]]
+      .some(([p,q])=>Math.hypot(p[0]-q[0],p[1]-q[1])<TOL);
+    if(same){ uni(wi[i],wi[j]); continue; }
+    const t = ptSeg(a.start[0],a.start[1],b)<TOL || ptSeg(a.end[0],a.end[1],b)<TOL ||
+              ptSeg(b.start[0],b.start[1],a)<TOL || ptSeg(b.end[0],b.end[1],a)<TOL;
+    if(t) uni(wi[i],wi[j]);
+  }
+  // pins
+  const pinIdx=[];
+  for(const c of sh.components){
+    const info=symInfo(c.symbol); if(!info) continue;
+    for(const pin of info.pins){
+      const [px,py]=pinWorld(c,pin);
+      const id=add({kind:"pin", ref:c.ref, pin, pos:[px,py], value:c.value, fp:c.footprint||""});
+      let best=-1, bd=1e9;
+      sh.wires.forEach((w,k)=>{ const d=ptSeg(px,py,w); if(d<TOL&&d<bd){ bd=d; best=k; } });
+      if(best>=0) uni(id, wi[best]);
+      pinIdx.push({id, c, pin, pos:[px,py]});
+    }
+  }
+  // labels
+  for(const lb of sh.labels){
+    const id=add({kind:"label", name:lb.text});
+    let best=-1, bd=1e9;
+    sh.wires.forEach((w,k)=>{ const d=ptSeg(lb.x,lb.y,w); if(d<TOL&&d<bd){ bd=d; best=k; } });
+    if(best>=0) uni(id, wi[best]);
+  }
+  for(const lb of sh.glabels){
+    const id=add({kind:"glabel", name:lb.text});
+    let best=-1, bd=1e9;
+    sh.wires.forEach((w,k)=>{ const d=ptSeg(lb.x,lb.y,w); if(d<TOL&&d<bd){ bd=d; best=k; } });
+    if(best>=0) uni(id, wi[best]);
+  }
+  // powers
+  for(const p of sh.powers){
+    const id=add({kind:"power", name:p.net});
+    let best=-1, bd=1e9;
+    sh.wires.forEach((w,k)=>{ const d=ptSeg(p.x,p.y,w); if(d<TOL&&d<bd){ bd=d; best=k; } });
+    if(best>=0) uni(id, wi[best]);
+  }
+
+  // 汇总
+  const groups={};
+  nodes.forEach((n,i)=>{
+    const r=find(i);
+    const g=groups[r]=groups[r]||{pins:[],names:[],powers:[],glabels:[]};
+    if(n.kind==="pin") g.pins.push(n);
+    else if(n.kind==="label") g.names.push(n.name);
+    else if(n.kind==="glabel") g.glabels.push(n.name);
+    else if(n.kind==="power") g.powers.push(n.name);
+  });
+
+  const nets=[];
+  let anon=1;
+  for(const k in groups){
+    const g=groups[k];
+    if(!g.pins.length) continue;
+    let name=null;
+    const ps=[...new Set(g.powers)], gs=[...new Set(g.glabels)], ls=[...new Set(g.names)];
+    if(ps.length===1) name=ps[0];
+    else if(ps.length>1) name=ps[0];
+    else if(gs.length===1) name=gs[0];
+    else if(gs.length>1) name=gs[0];
+    else if(ls.length===1) name=ls[0];
+    else if(ls.length>1) name=ls[0];
+    else name="N$"+(anon++);
+    nets.push({name, members:g.pins.map(p=>({ref:p.ref, pin:p.pin[0],
+      pin_name:p.pin[1], etype:p.pin[5], value:p.value, fp:p.fp})),
+      power:ps.length>0});
+  }
+  // 同名合并
+  const byName={};
+  for(const n of nets){
+    if(byName[n.name]) byName[n.name].members.push(...n.members);
+    else byName[n.name]=n;
+  }
+  return Object.values(byName).sort((a,b)=>(a.name.startsWith("N$")?1:0)-(b.name.startsWith("N$")?1:0)||a.name.localeCompare(b.name));
+}
+
+/* ============ ERC ============ */
+function runERC(){
+  const sh=sheet(), nets=solve(sh);
+  const errs=[], warns=[];
+  const inNet={};
+  nets.forEach(n=>n.members.forEach(m=>{ inNet[m.ref+"."+m.pin]=n; }));
+
+  // 位号重复
+  const refs={};
+  sh.components.forEach(c=>refs[c.ref]=(refs[c.ref]||0)+1);
+  Object.keys(refs).forEach(r=>{ if(refs[r]>1) errs.push({type:"位号重复",msg:`${r} 出现 ${refs[r]} 次`}); });
+
+  // 单端 / 输出冲突
+  nets.forEach(n=>{
+    if(n.members.length===1 && !n.power){
+      const m=n.members[0];
+      if(m.etype==="power") errs.push({type:"电源未接",msg:`${m.ref}.${m.pin}(${m.pin_name}) 电源引脚没接电源符号`});
+      else warns.push({type:"单端网络",msg:`网络 ${n.name} 只连了 1 个引脚（${m.ref}.${m.pin}）`});
+    }
+    const outs=n.members.filter(m=>m.etype==="output");
+    if(outs.length>1) errs.push({type:"输出冲突",msg:`网络 ${n.name} 接了 ${outs.length} 个输出引脚`});
+  });
+
+  // 悬空
+  for(const c of sh.components){
+    const info=symInfo(c.symbol); if(!info) continue;
+    for(const pin of info.pins){
+      if(pin[5]==="notconnected") continue;
+      if(!inNet[c.ref+"."+pin[0]]){
+        if(pin[5]==="power") errs.push({type:"电源未接",msg:`${c.ref}.${pin[0]}(${pin[1]}) 未连接`});
+        else warns.push({type:"悬空引脚",msg:`${c.ref}.${pin[0]}(${pin[1]}) 悬空`});
+      }
+    }
+    if(!c.footprint && c.symbol!=="VCC" && c.symbol!=="GND")
+      warns.push({type:"缺封装",msg:`${c.ref}（${c.value||""}）没指定 PCB 封装`});
+  }
+  return {ok:errs.length===0, errors:errs, warnings:warns, nets};
+}
+
+/* ============ 交互 ============ */
+cv.addEventListener("mousemove", e=>{
+  const r=cv.getBoundingClientRect();
+  S.mouse={x:e.clientX-r.left, y:e.clientY-r.top};
+  if(S.pan){ S.ox=e.clientX-S.pan.sx; S.oy=e.clientY-S.pan.sy; draw(); return; }
+  if(S.drag){
+    const c=sheet().components.find(x=>x.ref===S.drag.ref);
+    if(c){ c.x=snap(wx(S.mouse.x)-S.drag.dx); c.y=snap(wy(S.mouse.y)-S.drag.dy); draw(); }
+    return;
+  }
+  if(S.mode==="place"&&S.ghost){ S.ghost.x=snap(wx(S.mouse.x)); S.ghost.y=snap(wy(S.mouse.y)); draw(); }
+  else if(S.mode==="wire") draw();
+  setStatus(`x=${wx(S.mouse.x).toFixed(1)} y=${wy(S.mouse.y).toFixed(1)} mm · ${S.mode} · ${S.scale.toFixed(1)}x`);
+});
+
+cv.addEventListener("mousedown", e=>{
+  const r=cv.getBoundingClientRect();
+  const mx=wx(e.clientX-r.left), my=wy(e.clientY-r.top);
+  if(e.button===1){ S.pan={sx:e.clientX-S.ox, sy:e.clientY-S.oy}; e.preventDefault(); return; }
+  if(e.button!==0) return;
+  const sh=sheet();
+
+  if(S.mode==="place"&&S.ghost){
+    const n=sh.components.length;
+    const pre = symInfo(S.ghost.symbol).ref_pre||"U";
+    let ref = pre+(n+1);
+    while(sh.components.some(c=>c.ref===ref)) ref=pre+(++n+1);
+    sh.components.push({ref, symbol:S.ghost.symbol, value:S.ghost.symbol,
+      footprint:S.ghost.footprint||"", x:snap(mx), y:snap(my),
+      rotation:S.ghost.rotation||0, mirror:false});
+    updateInfo(); draw();
+    return;
+  }
+  if(S.mode==="wire"){
+    const p=[snap(mx), snap(my)];
+    if(!S.wire){ S.wire=p; }
+    else {
+      if(Math.hypot(p[0]-S.wire[0], p[1]-S.wire[1])>1e-6)
+        sh.wires.push({start:S.wire, end:p});
+      S.wire=p;
+    }
+    draw(); return;
+  }
+  if(S.mode==="label"){
+    const t=prompt("网络标签名（如 SDA / VOUT）", S.labelText||"NET");
+    if(t){ sh.labels.push({text:t, x:snap(mx), y:snap(my), rotation:0}); S.labelText=t; draw(); updateInfo(); }
+    return;
+  }
+  if(S.mode==="power"){
+    const kind = confirm("点「确定」= VCC 电源，点「取消」= GND") ? "VCC" : "GND";
+    const net = prompt("电源名", kind==="GND"?"GND":"VCC");
+    if(net){ sh.powers.push({net, x:snap(mx), y:snap(my), kind}); draw(); updateInfo(); }
+    return;
+  }
+  if(S.mode==="del"){
+    const hit=hitTest(mx,my);
+    if(hit){
+      if(hit.type==="comp") sh.components = sh.components.filter(c=>c.ref!==hit.ref);
+      else if(hit.type==="wire") sh.wires.splice(hit.idx,1);
+      else if(hit.type==="power") sh.powers.splice(hit.idx,1);
+      else if(hit.type==="label") sh.labels.splice(hit.idx,1);
+      draw(); updateInfo();
+    }
+    return;
+  }
+  // select
+  const hit=hitTest(mx,my);
+  if(hit&&hit.type==="comp"){
+    S.sel={type:"comp", ref:hit.ref};
+    const c=sh.components.find(x=>x.ref===hit.ref);
+    S.drag={ref:hit.ref, dx:mx-c.x, dy:my-c.y};
+  } else S.sel=null;
+  draw();
+});
+
+window.addEventListener("mouseup", ()=>{ S.drag=null; S.pan=null; });
+
+cv.addEventListener("wheel", e=>{
+  e.preventDefault();
+  const r=cv.getBoundingClientRect();
+  const mx=e.clientX-r.left, my=e.clientY-r.top;
+  const before=[wx(mx),wy(my)];
+  S.scale *= e.deltaY<0?1.12:1/1.12;
+  S.scale=Math.max(1,Math.min(40,S.scale));
+  S.ox=mx-before[0]*S.scale; S.oy=my-before[1]*S.scale;
+  draw();
+},{passive:false});
+
+function hitTest(mx,my){
+  const sh=sheet();
+  for(let i=sh.components.length-1;i>=0;i--){
+    const c=sh.components[i], info=symInfo(c.symbol);
+    if(!info) continue;
+    const [lx,ly]=rotPt(mx-c.x, my-c.y, -(c.rotation||0));
+    if(Math.abs(lx)<=info.w/2+1.2 && Math.abs(ly)<=info.h/2+1.2)
+      return {type:"comp", ref:c.ref};
+  }
+  for(let i=sh.wires.length-1;i>=0;i--){
+    const w=sh.wires[i];
+    const dx=w.end[0]-w.start[0], dy=w.end[1]-w.start[1];
+    const l2=dx*dx+dy*dy;
+    let t=l2>1e-12?((mx-w.start[0])*dx+(my-w.start[1])*dy)/l2:0;
+    t=Math.max(0,Math.min(1,t));
+    if(Math.hypot(mx-(w.start[0]+t*dx), my-(w.start[1]+t*dy))<0.6) return {type:"wire", idx:i};
+  }
+  for(let i=sh.powers.length-1;i>=0;i--){
+    if(Math.hypot(mx-sh.powers[i].x, my-sh.powers[i].y)<2.5) return {type:"power", idx:i};
+  }
+  for(let i=sh.labels.length-1;i>=0;i--){
+    const lb=sh.labels[i];
+    if(Math.hypot(mx-lb.x, my-lb.y)<3) return {type:"label", idx:i};
+  }
+  return null;
+}
+
+window.addEventListener("keydown", e=>{
+  if(e.target.tagName==="INPUT") return;
+  if(e.key==="Esc"){ S.wire=null; if(S.mode!=="select") setMode("select"); draw(); }
+  if(e.key==="r"||e.key==="R"){
+    if(S.ghost) S.ghost.rotation=((S.ghost.rotation||0)+90)%360;
+    else if(S.sel&&S.sel.type==="comp"){
+      const c=sheet().components.find(x=>x.ref===S.sel.ref);
+      if(c) c.rotation=((c.rotation||0)+90)%360;
+    }
+    draw();
+  }
+  if(e.key==="Delete"||e.key==="Backspace"){
+    if(S.sel&&S.sel.type==="comp"){
+      sheet().components = sheet().components.filter(c=>c.ref!==S.sel.ref);
+      S.sel=null; draw(); updateInfo();
+    }
+  }
+});
+
+/* ============ 导出 ============ */
+function download(name, text, mime){
+  const blob=new Blob([text],{type:mime||"text/plain;charset=utf-8"});
+  const a=document.createElement("a");
+  a.href=URL.createObjectURL(blob); a.download=name;
+  document.body.appendChild(a); a.click(); a.remove();
+  setTimeout(()=>URL.revokeObjectURL(a.href),2000);
+}
+function exportJSON(){ download((S.sch.name||"schematic")+".json", JSON.stringify(S.sch,null,2), "application/json"); }
+function exportSVG(){
+  const sh=sheet();
+  const k=5, W=sh.width*k, H=sh.height*k;
+  const L=[`<svg xmlns="http://www.w3.org/2000/svg" width="${W}" height="${H}" viewBox="0 0 ${sh.width} ${sh.height}">`,
+    `<rect width="100%" height="100%" fill="#0f1419"/>`];
+  L.push(`<g stroke="#3ddc97" stroke-width="0.35" fill="none">`);
+  sh.wires.forEach(w=>L.push(`<line x1="${w.start[0]}" y1="${w.start[1]}" x2="${w.end[0]}" y2="${w.end[1]}"/>`));
+  L.push(`</g>`);
+  sh.components.forEach(c=>{
+    const info=symInfo(c.symbol); if(!info) return;
+    const tf=`translate(${c.x},${c.y}) rotate(${c.rotation||0})`+(c.mirror?" scale(-1,1)":"");
+    L.push(`<g transform="${tf}" stroke="#e6eef7" stroke-width="0.3" fill="none">`);
+    info.body.forEach(p=>{
+      if(p[0]==="line") L.push(`<line x1="${p[1]}" y1="${p[2]}" x2="${p[3]}" y2="${p[4]}"/>`);
+      else if(p[0]==="rect") L.push(`<rect x="${p[1]}" y="${p[2]}" width="${p[3]}" height="${p[4]}"/>`);
+      else if(p[0]==="circle") L.push(`<circle cx="${p[1]}" cy="${p[2]}" r="${p[3]}"/>`);
+      else if(p[0]==="arc") L.push(`<circle cx="${p[1]}" cy="${p[2]}" r="${p[3]}" fill="none"/>`);
+      else if(p[0]==="poly"){
+        const pts=p.slice(1); const s=[]; for(let i=0;i<pts.length;i+=2) s.push(pts[i]+","+pts[i+1]);
+        L.push(`<polyline points="${s.join(" ")}"/>`);
+      } else if(p[0]==="text") L.push(`<text x="${p[1]}" y="${p[2]}" font-size="${p[4]}" fill="#e6eef7" stroke="none" font-family="monospace" text-anchor="middle">${p[3]}</text>`);
+    });
+    info.pins.forEach(pin=>{
+      const d=PIN_DIR[pin[4]]||[0,0];
+      L.push(`<line x1="${pin[2]}" y1="${pin[3]}" x2="${pin[2]+d[0]}" y2="${pin[3]+d[1]}"/>`);
+    });
+    L.push(`</g>`);
+    L.push(`<text x="${c.x+info.w/2+1}" y="${c.y-info.h/2}" font-size="2.1" fill="#e6eef7" font-family="monospace">${c.ref}</text>`);
+  });
+  sh.powers.forEach(p=>{
+    L.push(`<text x="${p.x+3.4}" y="${p.y+1}" font-size="2" fill="#4fa8ff" font-family="monospace">${p.net}</text>`);
+    L.push(`<circle cx="${p.x}" cy="${p.y}" r="0.6" fill="#e6eef7"/>`);
+  });
+  sh.labels.forEach(lb=>L.push(`<text x="${lb.x}" y="${lb.y-0.8}" font-size="2" fill="#4fa8ff" font-family="monospace">${lb.text}</text>`));
+  L.push(`</svg>`);
+  download((S.sch.name||"schematic")+".svg", L.join("\n"), "image/svg+xml");
+}
+function exportNetlist(){
+  const nets=solve(sheet());
+  const comps=sheet().components;
+  const L=['(export (version "E")',
+    `  (design (source "${S.sch.name}.kicad_sch") (tool "pcbmt web"))`,
+    '  (components'];
+  comps.forEach(c=>{
+    L.push(`    (comp (ref "${c.ref}") (value "${c.value||""}") (footprint "pcbmt:${c.footprint||""}") (libsource (lib "pcbmt") (part "${c.symbol}")))`);
+  });
+  L.push('  )','  (nets');
+  nets.forEach((n,i)=>{
+    L.push(`    (net (code "${i+1}") (name "${n.name}")`);
+    n.members.forEach(m=>L.push(`      (node (ref "${m.ref}") (pin "${m.pin}") (pintype "${m.etype}"))`));
+    L.push('    )');
+  });
+  L.push('  )',')');
+  download((S.sch.name||"schematic")+".net", L.join("\n"));
+}
+
+/* ============ UI ============ */
+function setMode(m){
+  S.mode=m;
+  ["select","place","wire","label","power","del"].forEach(x=>{
+    const b=document.getElementById("m-"+x); if(b) b.classList.toggle("on", x===m);
+  });
+  if(m!=="wire") S.wire=null;
+  if(m!=="place") S.ghost=null;
+  draw();
+}
+function setStatus(t){ document.getElementById("status").textContent=t; }
+
+function updateInfo(){
+  const sh=sheet(), nets=solve(sh);
+  const pads=sh.components.reduce((s,c)=>s+(symInfo(c.symbol)?symInfo(c.symbol).pins.length:0),0);
+  document.getElementById("info").innerHTML=`
+    <div class="kv"><span>图名</span><b>${S.sch.name}</b></div>
+    <div class="kv"><span>元件</span><b>${sh.components.length}</b></div>
+    <div class="kv"><span>引脚</span><b>${pads}</b></div>
+    <div class="kv"><span>导线</span><b>${sh.wires.length}</b></div>
+    <div class="kv"><span>网络</span><b>${nets.length}</b></div>`;
+  document.getElementById("netcount").textContent=nets.length;
+}
+
+function showNets(){
+  const nets=solve(sheet());
+  const box=document.getElementById("netbox");
+  box.innerHTML="";
+  nets.forEach(n=>{
+    box.innerHTML+=`<div class="netrow"><b>${n.name}</b><span>${n.members.map(m=>m.ref+"."+m.pin).join(" ")}</span></div>`;
+  });
+  setStatus(`网表：${nets.length} 个网络`);
+}
+function showERC(res){
+  const box=document.getElementById("drcbox");
+  box.innerHTML="";
+  if(res.ok) box.innerHTML+=`<div class="row2 ok">✓ ERC 通过（${res.warnings.length} 条提示）</div>`;
+  res.errors.slice(0,30).forEach(e=>box.innerHTML+=`<div class="row2 err">[${e.type}] ${e.msg}</div>`);
+  res.warnings.slice(0,20).forEach(w=>box.innerHTML+=`<div class="row2 warn">[${w.type}] ${w.msg}</div>`);
+  setStatus(res.ok?"ERC 通过":`ERC 发现 ${res.errors.length} 个错误`);
+}
+
+function renderSymList(filter){
+  const box=document.getElementById("symlist");
+  box.innerHTML="";
+  Object.keys(SYMBOLS).sort().filter(k=>!filter ||
+      k.toLowerCase().includes(filter.toLowerCase()) || SYMBOLS[k].desc.includes(filter))
+  .forEach(k=>{
+    const s=SYMBOLS[k];
+    const el=document.createElement("div");
+    el.className="item";
+    el.innerHTML=`<b>${k}</b><span>${s.pins.length}pin</span>`;
+    el.title=s.desc;
+    el.onclick=()=>{
+      document.querySelectorAll("#symlist .item").forEach(x=>x.classList.remove("on"));
+      el.classList.add("on");
+      S.ghost={symbol:k, x:60, y:60, rotation:0, footprint:""};
+      setMode("place");
+      const fp=prompt(`给 ${k} 指定 PCB 封装（可留空，之后可用 pin_map 补）\n常用：R_0805 / C_0805 / LED_0805 / SOT-23 / SOIC-8 / DIP-8 / QFP-32`, "");
+      if(fp!==null) S.ghost.footprint=fp.trim();
+    };
+    box.appendChild(el);
+  });
+}
+
+/* ============ 示例 ============ */
+function loadDemo(){
+  const sch=emptySch("led_indicator");
+  S.sch=sch;
+  const sh=sch.sheets[0];
+  sh.powers.push({net:"VCC", x:60, y:30, kind:"VCC"});
+  sh.components.push({ref:"R1", symbol:"R", value:"1k", footprint:"R_0805", x:60, y:45, rotation:0, mirror:false});
+  sh.components.push({ref:"D1", symbol:"LED", value:"RED", footprint:"LED_0805", x:60, y:65, rotation:0, mirror:false});
+  sh.powers.push({net:"GND", x:60, y:80, kind:"GND"});
+  sh.wires.push({start:[60,30], end:[60,40]});
+  sh.wires.push({start:[60,50], end:[60,60]});
+  sh.wires.push({start:[60,70], end:[60,80]});
+  sh.labels.push({text:"VOUT", x:70, y:55, rotation:0});
+  sh.wires.push({start:[60,55], end:[70,55]});
+  fitView(); updateInfo();
+  setStatus("示例已载入：VCC → R1 → D1 → GND");
+}
+function fitView(){
+  const sh=sheet(), W=cv.clientWidth, H=cv.clientHeight;
+  S.scale=Math.min((W-40)/sh.width, (H-40)/sh.height);
+  S.ox=(W-sh.width*S.scale)/2;
+  S.oy=(H-sh.height*S.scale)/2;
+  draw();
+}
+
+/* ============ 同步到服务 ============ */
+async function syncToPCB(){
+  const url = prompt("服务地址（先在本机运行 pcbmt serve）", "http://127.0.0.1:8848");
+  if(!url) return;
+  const pid = prompt("项目 ID（服务端已有项目）", "main");
+  if(!pid) return;
+  setStatus("正在同步…");
+  try{
+    const res = await fetch(url.replace(/\/$/,"") + "/api/pcb_sch_import", {
+      method:"POST", headers:{"Content-Type":"application/json"},
+      body: JSON.stringify({project_id:pid, schematic:S.sch})
+    });
+    const data = await res.json();
+    if(data.ok){
+      setStatus("已同步：" + data.message);
+      // 顺便前向标注一次
+      const r2 = await fetch(url.replace(/\/$/,"") + "/api/pcb_project_forward", {
+        method:"POST", headers:{"Content-Type":"application/json"},
+        body: JSON.stringify({project_id:pid, auto_place:true})
+      });
+      const d2 = await r2.json();
+      setStatus("已同步并前向标注：" + (d2.message||d2.error));
+    } else {
+      setStatus("同步失败：" + (data.error||"未知错误"));
+    }
+  }catch(e){ setStatus("连不上服务：" + e.message); }
+}
+
+/* ============ 事件绑定 ============ */
+document.getElementById("m-select").onclick=()=>setMode("select");
+document.getElementById("m-place").onclick=()=>{ if(!S.ghost) setStatus("先在左侧选一个符号"); setMode("place"); };
+document.getElementById("m-wire").onclick=()=>setMode("wire");
+document.getElementById("m-label").onclick=()=>setMode("label");
+document.getElementById("m-power").onclick=()=>setMode("power");
+document.getElementById("m-del").onclick=()=>setMode("del");
+document.getElementById("b-rot").onclick=()=>{
+  if(S.ghost) S.ghost.rotation=((S.ghost.rotation||0)+90)%360;
+  else if(S.sel){ const c=sheet().components.find(x=>x.ref===S.sel.ref); if(c) c.rotation=((c.rotation||0)+90)%360; }
+  draw();
+};
+document.getElementById("b-erc").onclick=()=>{ const r=runERC(); S.erc=r; showERC(r); };
+document.getElementById("b-net").onclick=showNets;
+document.getElementById("b-fit").onclick=fitView;
+document.getElementById("b-demo").onclick=loadDemo;
+document.getElementById("b-clear").onclick=()=>{ S.sch=emptySch("untitled"); fitView(); updateInfo();
+  document.getElementById("netbox").innerHTML='<div class="hint">点「网表」生成。</div>'; };
+document.getElementById("b-json").onclick=exportJSON;
+document.getElementById("b-svg").onclick=exportSVG;
+document.getElementById("b-netfile").onclick=exportNetlist;
+document.getElementById("b-open").onclick=()=>document.getElementById("file").click();
+document.getElementById("file").onchange=e=>{
+  const f=e.target.files[0]; if(!f) return;
+  const rd=new FileReader();
+  rd.onload=()=>{ try{
+    const d=JSON.parse(rd.result);
+    if(!d.sheets) throw new Error("不是原理图 JSON");
+    S.sch=d; fitView(); updateInfo(); setStatus("已导入 "+f.name);
+  }catch(err){ alert("导入失败："+err.message); } };
+  rd.readAsText(f);
+};
+document.getElementById("b-sync").onclick=syncToPCB;
+document.getElementById("search").oninput=e=>renderSymList(e.target.value);
+
+/* ============ 启动 ============ */
+window.addEventListener("resize",resize);
+renderSymList("");
+S.sch=emptySch("untitled");
+resize(); fitView(); updateInfo();
+if(location.search.indexOf("demo")>=0) loadDemo();
+if(location.search.indexOf("selftest")>=0){
+  try{
+    loadDemo();
+    const r=runERC();
+    const nets=solve(sheet());
+    document.title="SCH_OK comps="+sheet().components.length
+      +" wires="+sheet().wires.length
+      +" nets="+nets.length
+      +" ercErr="+r.errors.length
+      +" ercWarn="+r.warnings.length
+      +" | "+nets.map(n=>n.name+"("+n.members.length+")").join(",");
+  }catch(e){ document.title="SCH_FAIL "+e.message+" @@ "+String(e.stack||"").replace(/\n/g," ").slice(0,240); }
+}
+</script>
+</body>
+</html>

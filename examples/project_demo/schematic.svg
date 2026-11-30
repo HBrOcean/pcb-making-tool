@@ -1,0 +1,84 @@
+<svg xmlns="http://www.w3.org/2000/svg" width="1050" height="740" viewBox="0 0 210.00 148.00">
+<rect x="0" y="0" width="210.0" height="148.0" fill="#0f1419"/>
+<g stroke="#182230" stroke-width="0.08">
+<line x1="0" y1="0" x2="0" y2="148.0"/>
+<line x1="10" y1="0" x2="10" y2="148.0"/>
+<line x1="20" y1="0" x2="20" y2="148.0"/>
+<line x1="30" y1="0" x2="30" y2="148.0"/>
+<line x1="40" y1="0" x2="40" y2="148.0"/>
+<line x1="50" y1="0" x2="50" y2="148.0"/>
+<line x1="60" y1="0" x2="60" y2="148.0"/>
+<line x1="70" y1="0" x2="70" y2="148.0"/>
+<line x1="80" y1="0" x2="80" y2="148.0"/>
+<line x1="90" y1="0" x2="90" y2="148.0"/>
+<line x1="100" y1="0" x2="100" y2="148.0"/>
+<line x1="110" y1="0" x2="110" y2="148.0"/>
+<line x1="120" y1="0" x2="120" y2="148.0"/>
+<line x1="130" y1="0" x2="130" y2="148.0"/>
+<line x1="140" y1="0" x2="140" y2="148.0"/>
+<line x1="150" y1="0" x2="150" y2="148.0"/>
+<line x1="160" y1="0" x2="160" y2="148.0"/>
+<line x1="170" y1="0" x2="170" y2="148.0"/>
+<line x1="180" y1="0" x2="180" y2="148.0"/>
+<line x1="190" y1="0" x2="190" y2="148.0"/>
+<line x1="200" y1="0" x2="200" y2="148.0"/>
+<line x1="210" y1="0" x2="210" y2="148.0"/>
+<line x1="0" y1="0" x2="210.0" y2="0"/>
+<line x1="0" y1="10" x2="210.0" y2="10"/>
+<line x1="0" y1="20" x2="210.0" y2="20"/>
+<line x1="0" y1="30" x2="210.0" y2="30"/>
+<line x1="0" y1="40" x2="210.0" y2="40"/>
+<line x1="0" y1="50" x2="210.0" y2="50"/>
+<line x1="0" y1="60" x2="210.0" y2="60"/>
+<line x1="0" y1="70" x2="210.0" y2="70"/>
+<line x1="0" y1="80" x2="210.0" y2="80"/>
+<line x1="0" y1="90" x2="210.0" y2="90"/>
+<line x1="0" y1="100" x2="210.0" y2="100"/>
+<line x1="0" y1="110" x2="210.0" y2="110"/>
+<line x1="0" y1="120" x2="210.0" y2="120"/>
+<line x1="0" y1="130" x2="210.0" y2="130"/>
+<line x1="0" y1="140" x2="210.0" y2="140"/>
+</g>
+<g stroke="#3ddc97" stroke-width="0.35" fill="none">
+<line x1="60.000" y1="30.000" x2="60.000" y2="40.000"/>
+<line x1="60.000" y1="50.000" x2="60.000" y2="60.000"/>
+<line x1="60.000" y1="70.000" x2="60.000" y2="80.000"/>
+<line x1="60.000" y1="55.000" x2="70.000" y2="55.000"/>
+</g>
+<g transform="translate(60.000,45.000) rotate(0.0)">
+<g stroke="#e6eef7" stroke-width="0.3" fill="none">
+<rect x="-1.0" y="-2.5" width="2.0" height="5.0"/>
+</g>
+<line x1="0" y1="-5" x2="0" y2="-2.46" stroke="#e6eef7" stroke-width="0.3"/>
+<circle cx="0" cy="-5" r="0.22" fill="#3ddc97"/>
+<line x1="0" y1="5" x2="0" y2="2.46" stroke="#e6eef7" stroke-width="0.3"/>
+<circle cx="0" cy="5" r="0.22" fill="#3ddc97"/>
+<text x="2.20" y="-6.00" font-size="2.2" fill="#e6eef7" font-family="monospace">R1</text>
+<text x="2.20" y="-3.40" font-size="1.8" fill="#4fa8ff" font-family="monospace">1k</text>
+</g>
+<g transform="translate(60.000,65.000) rotate(0.0)">
+<g stroke="#e6eef7" stroke-width="0.3" fill="none">
+<polyline points="-2.0,-1.5 2.0,-1.5 0.0,1.8 -2.0,-1.5"/>
+<line x1="-2.0" y1="1.8" x2="2.0" y2="1.8"/>
+<line x1="2.2" y1="-2.2" x2="4.0" y2="-3.6"/>
+<polyline points="4.0,-3.6 2.9,-3.4 3.8,-2.5 4.0,-3.6"/>
+<line x1="2.2" y1="0.2" x2="4.0" y2="-1.2"/>
+<polyline points="4.0,-1.2 2.9,-1.0 3.8,-0.1 4.0,-1.2"/>
+</g>
+<line x1="0" y1="-5" x2="0" y2="-2.46" stroke="#e6eef7" stroke-width="0.3"/>
+<circle cx="0" cy="-5" r="0.22" fill="#3ddc97"/>
+<line x1="0" y1="5" x2="0" y2="2.46" stroke="#e6eef7" stroke-width="0.3"/>
+<circle cx="0" cy="5" r="0.22" fill="#3ddc97"/>
+<text x="3.20" y="-6.00" font-size="2.2" fill="#e6eef7" font-family="monospace">D1</text>
+<text x="3.20" y="-3.40" font-size="1.8" fill="#4fa8ff" font-family="monospace">RED</text>
+</g>
+<text x="70.000" y="54.200" font-size="2.0" fill="#4fa8ff" font-family="monospace">VOUT</text>
+<line x1="60.0" y1="30.0" x2="60.0" y2="27.5" stroke="#e6eef7" stroke-width="0.3"/>
+<line x1="57.5" y1="27.5" x2="62.5" y2="27.5" stroke="#e6eef7" stroke-width="0.3"/>
+<text x="63.4" y="28.00" font-size="2.0" fill="#4fa8ff" font-family="monospace">VCC</text>
+<line x1="60.0" y1="80.0" x2="60.0" y2="77.5" stroke="#e6eef7" stroke-width="0.3"/>
+<line x1="57.5" y1="77.5" x2="62.5" y2="77.5" stroke="#e6eef7" stroke-width="0.3"/>
+<text x="63.4" y="78.00" font-size="2.0" fill="#4fa8ff" font-family="monospace">GND</text>
+<rect x="5" y="5" width="200.0" height="138.0" fill="none" stroke="#4fa8ff" stroke-width="0.2" opacity="0.6"/>
+<text x="8" y="140.0" font-size="3" fill="#e6eef7" font-family="monospace">led_demo_sch / Sheet1</text>
+</svg>

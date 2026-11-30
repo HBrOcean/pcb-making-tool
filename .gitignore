@@ -1,0 +1,11 @@
+__pycache__/
+*.py[cod]
+*.egg-info/
+node_modules/
+.DS_Store
+Thumbs.db
+.ver.tmp
+*.log
+/tmp/
+/demo_out/
+/output/

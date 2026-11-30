@@ -1,0 +1,8 @@
+﻿位号,值,封装,层,数量
+C1,100nF,R_0805,F.Cu,1
+C2,10uF,R_0805,F.Cu,1
+D1,LED-G,LED_0805,F.Cu,1
+J1,HDR-1x4,HDR-1x4,F.Cu,1
+"R1,R2",4.7k,R_0805,F.Cu,2
+R3,1k,R_0805,F.Cu,1
+U1,QFP-32,QFP-32,F.Cu,1

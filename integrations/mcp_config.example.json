@@ -1,0 +1,11 @@
+{
+  "mcpServers": {
+    "pcbmt": {
+      "command": "python3",
+      "args": ["/REPLACE/WITH/ABSOLUTE/PATH/pcb-making-tool/mcp_server.py"],
+      "env": {
+        "PCBMT_HOME": "/REPLACE/WITH/YOUR/DATA/DIR/.pcbmt"
+      }
+    }
+  }
+}

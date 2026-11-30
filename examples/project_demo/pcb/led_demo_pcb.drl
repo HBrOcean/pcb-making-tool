@@ -1,0 +1,9 @@
+M48
+;PCBMakingTool 1.0 - Excellon drill
+METRIC,TZ
+FMAT,2
+%
+G90
+G05
+T0
+M30

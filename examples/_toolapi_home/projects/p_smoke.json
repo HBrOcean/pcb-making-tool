@@ -1,0 +1,109 @@
+{
+  "name": "p_smoke",
+  "version": "2.1.0",
+  "schematic": {
+    "name": "p_smoke_sch",
+    "version": "2.1.0",
+    "sheets": [
+      {
+        "name": "Sheet1",
+        "width": 210.0,
+        "height": 148.0,
+        "components": [
+          {
+            "ref": "R1",
+            "symbol": "R",
+            "value": "1k",
+            "footprint": "R_0805",
+            "x": 30.0,
+            "y": 45.0,
+            "rotation": 0.0,
+            "mirror": false,
+            "pin_nets": {}
+          }
+        ],
+        "wires": [],
+        "junctions": [],
+        "labels": [],
+        "glabels": [],
+        "powers": [],
+        "texts": [],
+        "notes": []
+      }
+    ],
+    "meta": {
+      "created": "2026-11-30T13:15:07"
+    }
+  },
+  "board": {
+    "name": "p_smoke_pcb",
+    "version": "2.1.0",
+    "width": 50.0,
+    "height": 40.0,
+    "outline": [],
+    "rules": {
+      "min_track_width": 0.127,
+      "min_clearance": 0.127,
+      "min_pad_gap": 0.127,
+      "min_edge_clearance": 0.3,
+      "min_via_drill": 0.3,
+      "min_via_dia": 0.6,
+      "min_drill": 0.3,
+      "min_annular_ring": 0.13,
+      "min_hole_gap": 0.254,
+      "min_mask_sliver": 0.1,
+      "mask_expansion": 0.05,
+      "min_silk_width": 0.15,
+      "min_text_height": 0.8,
+      "silk_to_pad": 0.0
+    },
+    "meta": {
+      "created": "2026-11-30T13:15:07",
+      "process": "jlc_standard"
+    },
+    "process": "jlc_standard",
+    "netclasses": {
+      "Default": {
+        "nets": [],
+        "width": 0.25,
+        "clearance": null
+      },
+      "Power": {
+        "nets": [
+          "VCC",
+          "5V",
+          "12V",
+          "VBUS",
+          "VIN",
+          "VBAT"
+        ],
+        "width": 0.5,
+        "clearance": 0.15
+      },
+      "GND": {
+        "nets": [
+          "GND",
+          "AGND",
+          "DGND",
+          "GNDA",
+          "GNDD"
+        ],
+        "width": 0.5,
+        "clearance": 0.15
+      },
+      "Signal": {
+        "nets": [],
+        "width": 0.2,
+        "clearance": null
+      }
+    },
+    "components": [],
+    "tracks": [],
+    "vias": [],
+    "texts": [],
+    "pours": [],
+    "teardrops": []
+  },
+  "pin_maps": {},
+  "meta": {}
+}

@@ -1,0 +1,16 @@
+{
+  "board": "led_demo_pcb",
+  "nets": {
+    "GND": [
+      "D1.2"
+    ],
+    "VCC": [
+      "R1.1"
+    ],
+    "VOUT": [
+      "R1.2",
+      "D1.1"
+    ]
+  },
+  "unconnected": []
+}

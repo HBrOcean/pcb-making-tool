@@ -1,0 +1,1168 @@
+<!DOCTYPE html>
+<html lang="zh-CN">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<title>PCBMakingTool · 可编辑 PCB 编辑器</title>
+<style>
+  :root{
+    --bg:#0c1016; --panel:#141b24; --panel2:#1b2430; --line:#26313e;
+    --txt:#cfd8e3; --muted:#7c8b9c; --acc:#3ddc97; --acc2:#ffd24a;
+    --red:#e04b3a; --blue:#3d84f0; --pad:#c9a227;
+  }
+  *{box-sizing:border-box}
+  html,body{margin:0;height:100%;overflow:hidden;background:var(--bg);color:var(--txt);
+    font:13px/1.5 -apple-system,"PingFang SC","Microsoft YaHei",system-ui,sans-serif}
+  #app{display:flex;height:100%}
+  aside{background:var(--panel);border-right:1px solid var(--line);display:flex;flex-direction:column;width:190px;flex:0 0 190px}
+  aside#right{border-right:none;border-left:1px solid var(--line);width:250px;flex:0 0 250px}
+  .hd{padding:10px 12px;font-weight:600;font-size:12px;letter-spacing:.08em;
+    text-transform:uppercase;color:var(--muted);border-bottom:1px solid var(--line)}
+  .list{overflow:auto;flex:1;padding:6px}
+  .item{padding:6px 8px;border-radius:6px;cursor:pointer;border:1px solid transparent}
+  .item:hover{background:var(--panel2)}
+  .item.on{background:#15352a;border-color:#2c6b52}
+  .item b{display:block;font-size:12.5px;font-weight:600;color:#e6eef7}
+  .item span{font-size:11px;color:var(--muted)}
+  main{flex:1;display:flex;flex-direction:column;min-width:0;position:relative}
+  #toolbar{display:flex;gap:6px;padding:8px 10px;background:var(--panel);
+    border-bottom:1px solid var(--line);flex-wrap:wrap;align-items:center}
+  button{background:var(--panel2);color:var(--txt);border:1px solid var(--line);
+    padding:5px 10px;border-radius:6px;cursor:pointer;font-size:12px;font-family:inherit}
+  button:hover{background:#243040;border-color:#33465b}
+  button.on{background:#15352a;border-color:var(--acc);color:#8ff0c4}
+  button.pri{background:#12402e;border-color:#2c6b52;color:#9df2c9}
+  .sep{width:1px;height:20px;background:var(--line);margin:0 4px}
+  #cv{flex:1;display:block;cursor:crosshair;background:#0a0e13}
+  #status{position:absolute;left:10px;bottom:8px;font-size:11.5px;color:var(--muted);
+    background:rgba(12,16,22,.82);padding:4px 8px;border-radius:5px;pointer-events:none}
+  .kv{display:flex;justify-content:space-between;padding:3px 12px;font-size:12px}
+  .kv b{font-weight:600;color:#e6eef7}
+  .drc{padding:4px 10px;font-size:12px;border-left:3px solid transparent;margin:2px 6px;
+    border-radius:4px;background:#1a1216}
+  .drc.err{border-color:var(--red)}
+  .drc.warn{border-color:var(--acc2);background:#1c1a12}
+  .drc.ok{border-color:var(--acc);background:#101d17;color:#9df2c9}
+  .pill{display:inline-block;font-size:10px;padding:1px 6px;border-radius:9px;
+    background:#243040;color:var(--muted);margin-left:6px}
+  input[type=text],input[type=number],select{background:#0f151d;border:1px solid var(--line);
+    color:var(--txt);border-radius:5px;padding:4px 7px;font:inherit;width:100%}
+  select{width:auto;padding:5px 8px;cursor:pointer}
+  .row{display:flex;gap:6px;padding:6px 10px;align-items:center}
+  .hint{padding:8px 12px;font-size:11.5px;color:var(--muted);line-height:1.7}
+  kbd{background:#243040;border-radius:3px;padding:0 4px;font-size:10.5px}
+</style>
+</head>
+<body>
+<div id="app">
+  <aside id="left">
+    <div class="hd">封装库</div>
+    <div class="row"><input type="text" id="search" placeholder="搜索封装…"></div>
+    <div class="list" id="fplist"></div>
+  </aside>
+
+  <main>
+    <div id="toolbar">
+      <button id="m-select" class="on">选择</button>
+      <button id="m-place">放置</button>
+      <button id="m-route">走线</button>
+      <button id="m-del">删除</button>
+      <div class="sep"></div>
+      <button id="b-rot">旋转 90°</button>
+      <button id="b-auto">自动布线</button>
+      <button id="b-drc">DRC</button>
+      <button id="b-fit">适应窗口</button>
+      <div class="sep"></div>
+      <select id="proc" title="制造工艺档位">
+        <option value="jlc_standard">嘉立创 1oz 常规</option>
+        <option value="jlc_tight">嘉立创 1oz 高精</option>
+        <option value="jlc_2oz">嘉立创 2oz</option>
+        <option value="prototype">教学打样</option>
+      </select>
+      <div class="sep"></div>
+      <button id="b-demo">示例板</button>
+      <button id="b-clear">清空</button>
+      <div class="sep"></div>
+      <button id="b-json">导出 JSON</button>
+      <button id="b-kicad">导出 KiCad</button>
+      <button id="b-gerber">导出 Gerber</button>
+      <button id="b-svg">导出 SVG</button>
+      <button id="b-open">导入 JSON</button>
+      <input type="file" id="file" accept=".json" style="display:none">
+    </div>
+    <canvas id="cv"></canvas>
+    <div id="status">就绪 · 滚轮缩放，中键平移</div>
+  </main>
+
+  <aside id="right">
+    <div class="hd">板子信息</div>
+    <div id="info"></div>
+    <div class="hd" style="margin-top:4px">DRC</div>
+    <div class="list" id="drcbox">
+      <div class="hint">点「DRC」检查短路、间距与网络连通性。</div>
+    </div>
+  </aside>
+</div>
+
+<script>
+"use strict";
+/* ============ 封装库（由 build_web.py 从 core.py 注入） ============ */
+const FOOTPRINTS = /*__FOOTPRINTS__*/{"BAT-18650":{"desc":"18650 电池座焊盘","body":[20.0,20.0],"pads":[["1",-9.5,0,3.0,3.0,"circle",0,"smd"],["2",9.5,0,3.0,3.0,"circle",0,"smd"]]},"BUZZER-12":{"desc":"12mm 蜂鸣器 (7.6mm 脚距)","body":[12.0,12.0],"pads":[["1",-3.8,0,1.8,1.8,"rect",0.9,"tht"],["2",3.8,0,1.8,1.8,"circle",0.9,"tht"]]},"CAP-ELEC-5":{"desc":"电解电容 5mm 直插","body":[5.0,5.0],"pads":[["1",-1.25,0,1.4,1.4,"rect",0.6,"tht"],["2",1.25,0,1.4,1.4,"circle",0.6,"tht"]]},"DIP-8":{"desc":"DIP-8 直插 (2.54mm)","body":[8.0,6.6],"pads":[["1",-3.81,-3.81,1.6,1.6,"rect",0.8,"tht"],["2",-3.81,-1.27,1.6,1.6,"circle",0.8,"tht"],["3",-3.81,1.27,1.6,1.6,"circle",0.8,"tht"],["4",-3.81,3.81,1.6,1.6,"circle",0.8,"tht"],["5",3.81,3.81,1.6,1.6,"circle",0.8,"tht"],["6",3.81,1.27,1.6,1.6,"circle",0.8,"tht"],["7",3.81,-1.27,1.6,1.6,"circle",0.8,"tht"],["8",3.81,-3.81,1.6,1.6,"circle",0.8,"tht"]]},"HDR-1x2":{"desc":"排针 1x2 直插 (2.54mm)","body":[5.08,2.54],"pads":[["1",-1.27,0,1.7,1.7,"rect",1.0,"tht"],["2",1.27,0,1.7,1.7,"circle",1.0,"tht"]]},"HDR-1x3":{"desc":"排针 1x3 直插 (2.54mm)","body":[7.62,2.54],"pads":[["1",-2.54,0,1.7,1.7,"rect",1.0,"tht"],["2",0.0,0,1.7,1.7,"circle",1.0,"tht"],["3",2.54,0,1.7,1.7,"circle",1.0,"tht"]]},"HDR-1x4":{"desc":"排针 1x4 直插 (2.54mm)","body":[10.16,2.54],"pads":[["1",-3.81,0,1.7,1.7,"rect",1.0,"tht"],["2",-1.27,0,1.7,1.7,"circle",1.0,"tht"],["3",1.27,0,1.7,1.7,"circle",1.0,"tht"],["4",3.81,0,1.7,1.7,"circle",1.0,"tht"]]},"HDR-1x5":{"desc":"排针 1x5 直插 (2.54mm)","body":[12.7,2.54],"pads":[["1",-5.08,0,1.7,1.7,"rect",1.0,"tht"],["2",-2.54,0,1.7,1.7,"circle",1.0,"tht"],["3",0.0,0,1.7,1.7,"circle",1.0,"tht"],["4",2.54,0,1.7,1.7,"circle",1.0,"tht"],["5",5.08,0,1.7,1.7,"circle",1.0,"tht"]]},"HDR-1x6":{"desc":"排针 1x6 直插 (2.54mm)","body":[15.239999999999998,2.54],"pads":[["1",-6.35,0,1.7,1.7,"rect",1.0,"tht"],["2",-3.8099999999999996,0,1.7,1.7,"circle",1.0,"tht"],["3",-1.2699999999999996,0,1.7,1.7,"circle",1.0,"tht"],["4",1.2700000000000005,0,1.7,1.7,"circle",1.0,"tht"],["5",3.8100000000000005,0,1.7,1.7,"circle",1.0,"tht"],["6",6.35,0,1.7,1.7,"circle",1.0,"tht"]]},"HDR-1x8":{"desc":"排针 1x8 直插 (2.54mm)","body":[20.32,2.54],"pads":[["1",-8.89,0,1.7,1.7,"rect",1.0,"tht"],["2",-6.3500000000000005,0,1.7,1.7,"circle",1.0,"tht"],["3",-3.8100000000000005,0,1.7,1.7,"circle",1.0,"tht"],["4",-1.2700000000000005,0,1.7,1.7,"circle",1.0,"tht"],["5",1.2699999999999996,0,1.7,1.7,"circle",1.0,"tht"],["6",3.8099999999999987,0,1.7,1.7,"circle",1.0,"tht"],["7",6.35,0,1.7,1.7,"circle",1.0,"tht"],["8",8.89,0,1.7,1.7,"circle",1.0,"tht"]]},"HDR-2x4":{"desc":"排针 2x4 直插 (2.54mm)","body":[10.16,5.08],"pads":[["1",-3.81,-1.27,1.7,1.7,"rect",1.0,"tht"],["3",-1.27,-1.27,1.7,1.7,"circle",1.0,"tht"],["5",1.27,-1.27,1.7,1.7,"circle",1.0,"tht"],["7",3.81,-1.27,1.7,1.7,"circle",1.0,"tht"],["2",-3.81,1.27,1.7,1.7,"circle",1.0,"tht"],["4",-1.27,1.27,1.7,1.7,"circle",1.0,"tht"],["6",1.27,1.27,1.7,1.7,"circle",1.0,"tht"],["8",3.81,1.27,1.7,1.7,"circle",1.0,"tht"]]},"IND-6":{"desc":"贴片功率电感 6x6mm","body":[6.0,6.0],"pads":[["1",-2.4,0,1.5,1.8,"roundrect",0,"smd"],["2",2.4,0,1.5,1.8,"roundrect",0,"smd"]]},"LED_0805":{"desc":"0805 LED","body":[2.0,1.25],"pads":[["1",-0.9375,0,1.0,1.2,"rect",0,"smd"],["2",0.9375,0,1.0,1.2,"rect",0,"smd"]]},"LQFP-48":{"desc":"LQFP-48 (0.5mm, 7x7mm)","body":[7.0,7.0],"pads":[["1",-4.0,2.75,1.5,0.3,"rect",0,"smd"],["2",-4.0,2.25,1.5,0.3,"rect",0,"smd"],["3",-4.0,1.75,1.5,0.3,"rect",0,"smd"],["4",-4.0,1.25,1.5,0.3,"rect",0,"smd"],["5",-4.0,0.75,1.5,0.3,"rect",0,"smd"],["6",-4.0,0.25,1.5,0.3,"rect",0,"smd"],["7",-4.0,-0.25,1.5,0.3,"rect",0,"smd"],["8",-4.0,-0.75,1.5,0.3,"rect",0,"smd"],["9",-4.0,-1.25,1.5,0.3,"rect",0,"smd"],["10",-4.0,-1.75,1.5,0.3,"rect",0,"smd"],["11",-4.0,-2.25,1.5,0.3,"rect",0,"smd"],["12",-4.0,-2.75,1.5,0.3,"rect",0,"smd"],["13",-2.75,4.0,0.3,1.5,"rect",0,"smd"],["14",-2.25,4.0,0.3,1.5,"rect",0,"smd"],["15",-1.75,4.0,0.3,1.5,"rect",0,"smd"],["16",-1.25,4.0,0.3,1.5,"rect",0,"smd"],["17",-0.75,4.0,0.3,1.5,"rect",0,"smd"],["18",-0.25,4.0,0.3,1.5,"rect",0,"smd"],["19",0.25,4.0,0.3,1.5,"rect",0,"smd"],["20",0.75,4.0,0.3,1.5,"rect",0,"smd"],["21",1.25,4.0,0.3,1.5,"rect",0,"smd"],["22",1.75,4.0,0.3,1.5,"rect",0,"smd"],["23",2.25,4.0,0.3,1.5,"rect",0,"smd"],["24",2.75,4.0,0.3,1.5,"rect",0,"smd"],["25",4.0,-2.75,1.5,0.3,"rect",0,"smd"],["26",4.0,-2.25,1.5,0.3,"rect",0,"smd"],["27",4.0,-1.75,1.5,0.3,"rect",0,"smd"],["28",4.0,-1.25,1.5,0.3,"rect",0,"smd"],["29",4.0,-0.75,1.5,0.3,"rect",0,"smd"],["30",4.0,-0.25,1.5,0.3,"rect",0,"smd"],["31",4.0,0.25,1.5,0.3,"rect",0,"smd"],["32",4.0,0.75,1.5,0.3,"rect",0,"smd"],["33",4.0,1.25,1.5,0.3,"rect",0,"smd"],["34",4.0,1.75,1.5,0.3,"rect",0,"smd"],["35",4.0,2.25,1.5,0.3,"rect",0,"smd"],["36",4.0,2.75,1.5,0.3,"rect",0,"smd"],["37",2.75,-4.0,0.3,1.5,"rect",0,"smd"],["38",2.25,-4.0,0.3,1.5,"rect",0,"smd"],["39",1.75,-4.0,0.3,1.5,"rect",0,"smd"],["40",1.25,-4.0,0.3,1.5,"rect",0,"smd"],["41",0.75,-4.0,0.3,1.5,"rect",0,"smd"],["42",0.25,-4.0,0.3,1.5,"rect",0,"smd"],["43",-0.25,-4.0,0.3,1.5,"rect",0,"smd"],["44",-0.75,-4.0,0.3,1.5,"rect",0,"smd"],["45",-1.25,-4.0,0.3,1.5,"rect",0,"smd"],["46",-1.75,-4.0,0.3,1.5,"rect",0,"smd"],["47",-2.25,-4.0,0.3,1.5,"rect",0,"smd"],["48",-2.75,-4.0,0.3,1.5,"rect",0,"smd"]]},"MH-M3":{"desc":"M3 安装孔 (3.2mm)","body":[3.2,3.2],"pads":[["1",0,0,3.2,3.2,"circle",3.2,"tht"]]},"MSOP-8":{"desc":"MSOP-8 / VSSOP-8 (0.65mm)","body":[3.0,3.0],"pads":[["1",-2.2,-0.975,1.5,0.45,"roundrect",0,"smd"],["2",-2.2,-0.325,1.5,0.45,"roundrect",0,"smd"],["3",-2.2,0.325,1.5,0.45,"roundrect",0,"smd"],["4",-2.2,0.975,1.5,0.45,"roundrect",0,"smd"],["5",2.2,0.975,1.5,0.45,"roundrect",0,"smd"],["6",2.2,0.325,1.5,0.45,"roundrect",0,"smd"],["7",2.2,-0.325,1.5,0.45,"roundrect",0,"smd"],["8",2.2,-0.975,1.5,0.45,"roundrect",0,"smd"]]},"QFN-24":{"desc":"QFN-24 (0.5mm, 4x4mm)","body":[4.0,4.0],"pads":[["1",-1.95,1.25,0.8,0.3,"rect",0,"smd"],["2",-1.95,0.75,0.8,0.3,"rect",0,"smd"],["3",-1.95,0.25,0.8,0.3,"rect",0,"smd"],["4",-1.95,-0.25,0.8,0.3,"rect",0,"smd"],["5",-1.95,-0.75,0.8,0.3,"rect",0,"smd"],["6",-1.95,-1.25,0.8,0.3,"rect",0,"smd"],["7",-1.25,1.95,0.3,0.8,"rect",0,"smd"],["8",-0.75,1.95,0.3,0.8,"rect",0,"smd"],["9",-0.25,1.95,0.3,0.8,"rect",0,"smd"],["10",0.25,1.95,0.3,0.8,"rect",0,"smd"],["11",0.75,1.95,0.3,0.8,"rect",0,"smd"],["12",1.25,1.95,0.3,0.8,"rect",0,"smd"],["13",1.95,-1.25,0.8,0.3,"rect",0,"smd"],["14",1.95,-0.75,0.8,0.3,"rect",0,"smd"],["15",1.95,-0.25,0.8,0.3,"rect",0,"smd"],["16",1.95,0.25,0.8,0.3,"rect",0,"smd"],["17",1.95,0.75,0.8,0.3,"rect",0,"smd"],["18",1.95,1.25,0.8,0.3,"rect",0,"smd"],["19",1.25,-1.95,0.3,0.8,"rect",0,"smd"],["20",0.75,-1.95,0.3,0.8,"rect",0,"smd"],["21",0.25,-1.95,0.3,0.8,"rect",0,"smd"],["22",-0.25,-1.95,0.3,0.8,"rect",0,"smd"],["23",-0.75,-1.95,0.3,0.8,"rect",0,"smd"],["24",-1.25,-1.95,0.3,0.8,"rect",0,"smd"]]},"QFN-32":{"desc":"QFN-32 (0.5mm, 5x5mm)","body":[5.0,5.0],"pads":[["1",-2.4,1.75,0.8,0.3,"rect",0,"smd"],["2",-2.4,1.25,0.8,0.3,"rect",0,"smd"],["3",-2.4,0.75,0.8,0.3,"rect",0,"smd"],["4",-2.4,0.25,0.8,0.3,"rect",0,"smd"],["5",-2.4,-0.25,0.8,0.3,"rect",0,"smd"],["6",-2.4,-0.75,0.8,0.3,"rect",0,"smd"],["7",-2.4,-1.25,0.8,0.3,"rect",0,"smd"],["8",-2.4,-1.75,0.8,0.3,"rect",0,"smd"],["9",-1.75,2.4,0.3,0.8,"rect",0,"smd"],["10",-1.25,2.4,0.3,0.8,"rect",0,"smd"],["11",-0.75,2.4,0.3,0.8,"rect",0,"smd"],["12",-0.25,2.4,0.3,0.8,"rect",0,"smd"],["13",0.25,2.4,0.3,0.8,"rect",0,"smd"],["14",0.75,2.4,0.3,0.8,"rect",0,"smd"],["15",1.25,2.4,0.3,0.8,"rect",0,"smd"],["16",1.75,2.4,0.3,0.8,"rect",0,"smd"],["17",2.4,-1.75,0.8,0.3,"rect",0,"smd"],["18",2.4,-1.25,0.8,0.3,"rect",0,"smd"],["19",2.4,-0.75,0.8,0.3,"rect",0,"smd"],["20",2.4,-0.25,0.8,0.3,"rect",0,"smd"],["21",2.4,0.25,0.8,0.3,"rect",0,"smd"],["22",2.4,0.75,0.8,0.3,"rect",0,"smd"],["23",2.4,1.25,0.8,0.3,"rect",0,"smd"],["24",2.4,1.75,0.8,0.3,"rect",0,"smd"],["25",1.75,-2.4,0.3,0.8,"rect",0,"smd"],["26",1.25,-2.4,0.3,0.8,"rect",0,"smd"],["27",0.75,-2.4,0.3,0.8,"rect",0,"smd"],["28",0.25,-2.4,0.3,0.8,"rect",0,"smd"],["29",-0.25,-2.4,0.3,0.8,"rect",0,"smd"],["30",-0.75,-2.4,0.3,0.8,"rect",0,"smd"],["31",-1.25,-2.4,0.3,0.8,"rect",0,"smd"],["32",-1.75,-2.4,0.3,0.8,"rect",0,"smd"]]},"QFP-32":{"desc":"LQFP-32 (0.8mm, 7x7mm)","body":[7.0,7.0],"pads":[["1",-4.1,2.8000000000000003,1.5,0.55,"rect",0,"smd"],["2",-4.1,2.0,1.5,0.55,"rect",0,"smd"],["3",-4.1,1.2000000000000002,1.5,0.55,"rect",0,"smd"],["4",-4.1,0.3999999999999999,1.5,0.55,"rect",0,"smd"],["5",-4.1,-0.3999999999999999,1.5,0.55,"rect",0,"smd"],["6",-4.1,-1.1999999999999997,1.5,0.55,"rect",0,"smd"],["7",-4.1,-2.0000000000000004,1.5,0.55,"rect",0,"smd"],["8",-4.1,-2.8000000000000003,1.5,0.55,"rect",0,"smd"],["9",-2.8000000000000003,4.1,0.55,1.5,"rect",0,"smd"],["10",-2.0,4.1,0.55,1.5,"rect",0,"smd"],["11",-1.2000000000000002,4.1,0.55,1.5,"rect",0,"smd"],["12",-0.3999999999999999,4.1,0.55,1.5,"rect",0,"smd"],["13",0.3999999999999999,4.1,0.55,1.5,"rect",0,"smd"],["14",1.1999999999999997,4.1,0.55,1.5,"rect",0,"smd"],["15",2.0000000000000004,4.1,0.55,1.5,"rect",0,"smd"],["16",2.8000000000000003,4.1,0.55,1.5,"rect",0,"smd"],["17",4.1,-2.8000000000000003,1.5,0.55,"rect",0,"smd"],["18",4.1,-2.0000000000000004,1.5,0.55,"rect",0,"smd"],["19",4.1,-1.1999999999999997,1.5,0.55,"rect",0,"smd"],["20",4.1,-0.3999999999999999,1.5,0.55,"rect",0,"smd"],["21",4.1,0.3999999999999999,1.5,0.55,"rect",0,"smd"],["22",4.1,1.2000000000000002,1.5,0.55,"rect",0,"smd"],["23",4.1,2.0,1.5,0.55,"rect",0,"smd"],["24",4.1,2.8000000000000003,1.5,0.55,"rect",0,"smd"],["25",2.8000000000000003,-4.1,0.55,1.5,"rect",0,"smd"],["26",2.0000000000000004,-4.1,0.55,1.5,"rect",0,"smd"],["27",1.1999999999999997,-4.1,0.55,1.5,"rect",0,"smd"],["28",0.3999999999999999,-4.1,0.55,1.5,"rect",0,"smd"],["29",-0.3999999999999999,-4.1,0.55,1.5,"rect",0,"smd"],["30",-1.2000000000000002,-4.1,0.55,1.5,"rect",0,"smd"],["31",-2.0,-4.1,0.55,1.5,"rect",0,"smd"],["32",-2.8000000000000003,-4.1,0.55,1.5,"rect",0,"smd"]]},"R_0603":{"desc":"0603 电阻/电容 (1.6x0.8mm)","body":[1.6,0.8],"pads":[["1",-0.7375,0,0.8,0.95,"roundrect",0,"smd"],["2",0.7375,0,0.8,0.95,"roundrect",0,"smd"]]},"R_0805":{"desc":"0805 电阻/电容 (2.0x1.25mm)","body":[2.0,1.25],"pads":[["1",-0.9125,0,1.0,1.45,"roundrect",0,"smd"],["2",0.9125,0,1.0,1.45,"roundrect",0,"smd"]]},"R_1206":{"desc":"1206 电阻/电容 (3.2x1.6mm)","body":[3.2,1.6],"pads":[["1",-1.475,0,1.15,1.8,"roundrect",0,"smd"],["2",1.475,0,1.15,1.8,"roundrect",0,"smd"]]},"SOD-123":{"desc":"SOD-123 贴片二极管","body":[3.6,1.7],"pads":[["1",-1.0,0,1.1,1.5,"roundrect",0,"smd"],["2",1.0,0,1.1,1.5,"roundrect",0,"smd"]]},"SOIC-8":{"desc":"SOIC-8 (1.27mm)","body":[4.9,3.9],"pads":[["1",-2.7,-1.905,1.55,0.6,"roundrect",0,"smd"],["2",-2.7,-0.635,1.55,0.6,"roundrect",0,"smd"],["3",-2.7,0.635,1.55,0.6,"roundrect",0,"smd"],["4",-2.7,1.905,1.55,0.6,"roundrect",0,"smd"],["5",2.7,1.905,1.55,0.6,"roundrect",0,"smd"],["6",2.7,0.635,1.55,0.6,"roundrect",0,"smd"],["7",2.7,-0.635,1.55,0.6,"roundrect",0,"smd"],["8",2.7,-1.905,1.55,0.6,"roundrect",0,"smd"]]},"SOT-23":{"desc":"SOT-23 三极管/MOS","body":[2.9,1.3],"pads":[["1",-0.95,0.95,0.9,1.0,"roundrect",0,"smd"],["2",0.95,0.95,0.9,1.0,"roundrect",0,"smd"],["3",0.0,-0.95,0.9,1.0,"roundrect",0,"smd"]]},"SOT-23-5":{"desc":"SOT-23-5","body":[2.9,1.6],"pads":[["1",-0.95,1.1,0.6,1.0,"roundrect",0,"smd"],["2",0.0,1.1,0.6,1.0,"roundrect",0,"smd"],["3",0.95,1.1,0.6,1.0,"roundrect",0,"smd"],["4",0.95,-1.1,0.6,1.0,"roundrect",0,"smd"],["5",-0.95,-1.1,0.6,1.0,"roundrect",0,"smd"]]},"SW-TACT-6mm":{"desc":"6x6 轻触开关","body":[6.0,6.0],"pads":[["1",-3.25,-2.25,1.0,1.5,"roundrect",0,"smd"],["2",-3.25,2.25,1.0,1.5,"roundrect",0,"smd"],["3",3.25,-2.25,1.0,1.5,"roundrect",0,"smd"],["4",3.25,2.25,1.0,1.5,"roundrect",0,"smd"]]},"TO-220":{"desc":"TO-220 三脚 (卧倒)","body":[10.0,4.6],"pads":[["1",-2.54,0,2.2,2.6,"rect",1.1,"tht"],["2",0.0,0,2.2,2.6,"circle",1.1,"tht"],["3",2.54,0,2.2,2.6,"circle",1.1,"tht"]]},"TP-1mm":{"desc":"1mm 测试点","body":[1.0,1.0],"pads":[["1",0,0,0.8,0.8,"circle",0,"smd"]]},"XTAL-3225":{"desc":"3225 贴片晶振","body":[3.2,2.5],"pads":[["1",-1.1,0.85,1.1,0.8,"roundrect",0,"smd"],["2",1.1,0.85,1.1,0.8,"roundrect",0,"smd"],["3",1.1,-0.85,1.1,0.8,"roundrect",0,"smd"],["4",-1.1,-0.85,1.1,0.8,"roundrect",0,"smd"]]}};
+
+/* ============ 常量 ============ */
+const COPPER = ["F.Cu","B.Cu"];
+const LAYER_COLOR = {"F.Cu":"#e04b3a","B.Cu":"#3d84f0","F.SilkS":"#e8eef5","B.SilkS":"#8fa0b4"};
+const PAD_COLOR = "#c9a227", VIA_COLOR = "#b8c1cc", DRILL_COLOR = "#0a0e13";
+
+/* ============ 状态 ============ */
+const S = {
+  board: null, mode: "select", scale: 10, ox: 0, oy: 0,
+  sel: null, ghost: null, route: [], grid: 0.25, showBottom: true,
+  drag: null, pan: null, mouse: {x:0,y:0}, drc: null, placing: null
+};
+
+/* ============ 板子构造 ============ */
+function emptyBoard(name, w, h){
+  return {name:name||"untitled", width:w||60, height:h||40, outline:[],
+    rules:{min_track_width:0.15,min_clearance:0.15,min_edge_clearance:0.3},
+    components:[], tracks:[], vias:[], texts:[]};
+}
+function outlinePoly(b){
+  if(b.outline && b.outline.length>=3) return b.outline;
+  return [[0,0],[b.width,0],[b.width,b.height],[0,b.height]];
+}
+
+/* ============ 几何 ============ */
+function rot(px,py,deg){
+  if(!deg) return [px,py];
+  const r=deg*Math.PI/180, c=Math.cos(r), s=Math.sin(r);
+  return [px*c-py*s, px*s+py*c];
+}
+function padWorld(comp, pad){
+  const [rx,ry]=rot(pad.x,pad.y,comp.rotation||0);
+  return { ...pad, wx:comp.x+rx, wy:comp.y+ry, ref:comp.ref, layer:comp.layer };
+}
+function compPads(comp){
+  const fp=FOOTPRINTS[comp.footprint];
+  if(!fp) return [];
+  return fp.pads.map(p=>{
+    const [rx,ry]=rot(p[1],p[2],comp.rotation||0);
+    return {number:p[0],x:p[1],y:p[2],w:p[3],h:p[4],shape:p[5],drill:p[6],type:p[7],
+      net:(comp.nets&&comp.nets[p[0]])||"", localx:p[1], localy:p[2],
+      wx:comp.x+rx, wy:comp.y+ry, ref:comp.ref, rotation:comp.rotation||0};
+  });
+}
+function padSeg(p){
+  if(p.shape==="circle" || Math.abs(p.w-p.h)<1e-9)
+    return [[p.wx,p.wy],[p.wx,p.wy],Math.max(p.w,p.h)/2];
+  if(p.w>p.h){ const half=(p.w-p.h)/2; return [[p.wx-half,p.wy],[p.wx+half,p.wy],p.h/2]; }
+  const half=(p.h-p.w)/2; return [[p.wx,p.wy-half],[p.wx,p.wy+half],p.w/2];
+}
+function ptSegDist(px,py,ax,ay,bx,by){
+  const dx=bx-ax, dy=by-ay, l2=dx*dx+dy*dy;
+  if(l2<=1e-12) return Math.hypot(px-ax,py-ay);
+  let t=((px-ax)*dx+(py-ay)*dy)/l2; t=Math.max(0,Math.min(1,t));
+  return Math.hypot(px-(ax+t*dx), py-(ay+t*dy));
+}
+function segSegDist(a,b,c,d){
+  const d1=ptSegDist(a[0],a[1],c[0],c[1],d[0],d[1]);
+  const d2=ptSegDist(b[0],b[1],c[0],c[1],d[0],d[1]);
+  const d3=ptSegDist(c[0],c[1],a[0],a[1],b[0],b[1]);
+  const d4=ptSegDist(d[0],d[1],a[0],a[1],b[0],b[1]);
+  return Math.min(d1,d2,d3,d4);
+}
+
+/* ============ 铜元素收集 ============ */
+function copperItems(b){
+  const out=[];
+  for(const c of b.components){
+    for(const p of compPads(c)){
+      const [a,bb,r]=padSeg(p);
+      const rct=(p.shape!=="circle"&&Math.abs(p.w-p.h)>1e-9)
+        ? [p.wx,p.wy,p.w,p.h,p.rotation||0] : null;
+      out.push({kind:"pad",ref:c.ref+"."+p.number,net:p.net,layer:(p.type==="tht"?"*":c.layer),
+        a,b:bb,r,rect:rct,center:[p.wx,p.wy],w:p.w,h:p.h});
+    }
+  }
+  b.tracks.forEach((t,i)=>{
+    out.push({kind:"track",ref:"T"+i,net:t.net,layer:t.layer,
+      a:t.start,b:t.end,r:t.width/2,center:[(t.start[0]+t.end[0])/2,(t.start[1]+t.end[1])/2],w:t.width,h:t.width});
+  });
+  b.vias.forEach((v,i)=>{
+    out.push({kind:"via",ref:"V"+i,net:v.net,layer:"*",a:[v.x,v.y],b:[v.x,v.y],
+      r:(v.dia||0.8)/2,center:[v.x,v.y],w:v.dia,h:v.dia});
+  });
+  return out;
+}
+function layerHit(l1,l2){ return l1===l2 || l1==="*" || l2==="*"; }
+function ptAabbDist(px,py,hw,hh){
+  const dx=Math.abs(px)-hw, dy=Math.abs(py)-hh;
+  if(dx<=0&&dy<=0) return 0;
+  return Math.hypot(Math.max(dx,0),Math.max(dy,0));
+}
+function segHitsAabb(ax,ay,bx,by,hw,hh){
+  let t0=0,t1=1; const dx=bx-ax, dy=by-ay;
+  const pq=[[-dx,ax+hw],[dx,hw-ax],[-dy,ay+hh],[dy,hh-ay]];
+  for(const [p,q] of pq){
+    if(Math.abs(p)<1e-12){ if(q<0) return false; }
+    else { const t=q/p;
+      if(p<0){ if(t>t1) return false; if(t>t0) t0=t; }
+      else { if(t<t0) return false; if(t<t1) t1=t; } }
+  }
+  return t0<=t1;
+}
+/* 线段到旋转矩形的精确距离 */
+function segRectDist(a,b,cx,cy,w,h,rr){
+  const [ax,ay]=rot(a[0]-cx,a[1]-cy,-rr), [bx,by]=rot(b[0]-cx,b[1]-cy,-rr);
+  const hw=w/2, hh=h/2;
+  if(segHitsAabb(ax,ay,bx,by,hw,hh)) return 0;
+  let d=Math.min(ptAabbDist(ax,ay,hw,hh), ptAabbDist(bx,by,hw,hh));
+  for(const [px,py] of [[hw,hh],[-hw,hh],[hw,-hh],[-hw,-hh]])
+    d=Math.min(d,ptSegDist(px,py,ax,ay,bx,by));
+  return d;
+}
+/* 两个旋转矩形的精确距离 */
+function rectRectDist(r1,r2){
+  const [cx1,cy1,w1,h1,rot1]=r1, [cx2,cy2,w2,h2,rot2]=r2;
+  const cs=[];
+  for(const [sx,sy] of [[1,1],[-1,1],[-1,-1],[1,-1]]){
+    const [rx,ry]=rot(sx*w1/2, sy*h1/2, rot1);
+    cs.push([cx1+rx, cy1+ry]);
+  }
+  let d=1e18;
+  for(let i=0;i<4;i++){
+    d=Math.min(d, segRectDist(cs[i], cs[(i+1)%4], cx2,cy2,w2,h2,rot2));
+    if(d===0) return 0;
+  }
+  for(const [sx,sy] of [[1,1],[-1,1],[-1,-1],[1,-1]]){
+    const [rx,ry]=rot(sx*w2/2, sy*h2/2, rot2);
+    const [px,py]=rot(cx2+rx-cx1, cy2+ry-cy1, -rot1);
+    if(Math.abs(px)<=w1/2 && Math.abs(py)<=h1/2) return 0;
+  }
+  return d;
+}
+/* 两个铜对象之间的精确间隙（负值=重叠） */
+function gapOf(a,b){
+  const ra=a.rect, rb=b.rect;
+  if(ra&&rb) return rectRectDist(ra,rb);
+  if(ra) return segRectDist(b.a,b.b,...ra)-b.r;
+  if(rb) return segRectDist(a.a,a.b,...rb)-a.r;
+  return segSegDist(a.a,a.b,b.a,b.b)-a.r-b.r;
+}
+
+/* 工艺档位（与 core.py 保持一致，数据来自嘉立创公开工艺能力） */
+const PROCESS_RULES={
+  jlc_standard:{label:"嘉立创 1oz 常规 5/5mil",min_track_width:0.127,min_clearance:0.127,
+    min_edge_clearance:0.3,min_via_drill:0.3,min_via_dia:0.6,min_annular_ring:0.13,
+    min_hole_gap:0.254,min_mask_sliver:0.1,mask_expansion:0.05,min_text_height:0.8},
+  jlc_tight:{label:"嘉立创 1oz 高精 4/4mil",min_track_width:0.1,min_clearance:0.1,
+    min_edge_clearance:0.3,min_via_drill:0.3,min_via_dia:0.5,min_annular_ring:0.1,
+    min_hole_gap:0.254,min_mask_sliver:0.1,mask_expansion:0.05,min_text_height:0.8},
+  jlc_2oz:{label:"嘉立创 2oz 6.5/6.5mil",min_track_width:0.16,min_clearance:0.16,
+    min_edge_clearance:0.3,min_via_drill:0.3,min_via_dia:0.7,min_annular_ring:0.18,
+    min_hole_gap:0.254,min_mask_sliver:0.1,mask_expansion:0.05,min_text_height:0.8},
+  prototype:{label:"教学打样（宽松）",min_track_width:0.2,min_clearance:0.2,
+    min_edge_clearance:0.5,min_via_drill:0.4,min_via_dia:0.8,min_annular_ring:0.2,
+    min_hole_gap:0.4,min_mask_sliver:0.15,mask_expansion:0.05,min_text_height:1.0}
+};
+let PROCESS="jlc_standard";
+let NETCLASS_CLEAR={GND:0.15,Power:0.15};
+function clearanceFor(netA,netB){
+  const r=PROCESS_RULES[PROCESS];
+  let c=r.min_clearance;
+  for(const k in NETCLASS_CLEAR){
+    const hit=n=>n&&n.toUpperCase().startsWith(k.toUpperCase());
+    if(hit(netA)||hit(netB)) c=Math.max(c,NETCLASS_CLEAR[k]);
+  }
+  return c;
+}
+
+/* ============ DRC（精确几何 + 工艺档位） ============ */
+function runDRC(b){
+  const R=PROCESS_RULES[PROCESS];
+  const errs=[], warns=[], items=copperItems(b);
+
+  b.tracks.forEach((t,i)=>{ if(t.width+1e-9<R.min_track_width)
+    errs.push({type:"线宽",msg:`T${i} 线宽 ${t.width}mm < ${R.min_track_width}mm`,at:t.start}); });
+
+  b.vias.forEach((v,i)=>{
+    const dia=v.dia||0.8, drl=v.drill||0.4;
+    if(dia+1e-9<R.min_via_dia) errs.push({type:"过孔外径",msg:`V${i} 外径 ${dia}mm < ${R.min_via_dia}mm`,at:[v.x,v.y]});
+    if(drl+1e-9<R.min_via_drill) errs.push({type:"过孔孔径",msg:`V${i} 孔径 ${drl}mm < ${R.min_via_drill}mm`,at:[v.x,v.y]});
+    const ring=(dia-drl)/2;
+    if(ring+1e-9<R.min_annular_ring) errs.push({type:"环宽",msg:`V${i} 环宽 ${ring.toFixed(3)}mm < ${R.min_annular_ring}mm`,at:[v.x,v.y]});
+  });
+
+  for(const c of b.components) for(const p of compPads(c)){
+    if(!p.drill) continue;
+    if(p.drill+1e-9<R.min_via_drill)
+      errs.push({type:"插件孔径",msg:`${c.ref}.${p.number} 孔径 ${p.drill}mm < ${R.min_via_drill}mm`,at:[p.wx,p.wy]});
+    const ring=(Math.min(p.w,p.h)-p.drill)/2;
+    if(ring+1e-9<R.min_annular_ring)
+      errs.push({type:"环宽",msg:`${c.ref}.${p.number} 环宽 ${ring.toFixed(3)}mm < ${R.min_annular_ring}mm`,at:[p.wx,p.wy]});
+  }
+
+  const holes=[];
+  b.vias.forEach((v,i)=>holes.push([v.x,v.y,v.drill||0.4,"V"+i]));
+  for(const c of b.components) for(const p of compPads(c))
+    if(p.drill) holes.push([p.wx,p.wy,p.drill,c.ref+"."+p.number]);
+  for(let i=0;i<holes.length;i++)for(let j=i+1;j<holes.length;j++){
+    const [x1,y1,d1,n1]=holes[i],[x2,y2,d2,n2]=holes[j];
+    const gap=Math.hypot(x1-x2,y1-y2)-(d1+d2)/2;
+    if(gap+1e-9<R.min_hole_gap)
+      errs.push({type:"孔距",msg:`${n1} 与 ${n2} 孔边距 ${gap.toFixed(3)}mm < ${R.min_hole_gap}mm`,at:[(x1+x2)/2,(y1+y2)/2]});
+  }
+
+  for(let i=0;i<items.length;i++)for(let j=i+1;j<items.length;j++){
+    const A=items[i],B=items[j];
+    if(!layerHit(A.layer,B.layer)) continue;
+    if(A.net&&A.net===B.net) continue;
+    const g=gapOf(A,B), clr=clearanceFor(A.net,B.net);
+    if(g<-1e-6)
+      errs.push({type:"短路",msg:`${A.ref}(${A.net||"-"}) 与 ${B.ref}(${B.net||"-"}) 重叠`,at:A.center});
+    else if(g+1e-9<clr)
+      errs.push({type:"间距",msg:`间距 ${g.toFixed(3)}mm < ${clr.toFixed(3)}mm（${A.ref} ~ ${B.ref}）`,at:A.center});
+  }
+
+  const pads=items.filter(it=>it.kind==="pad");
+  for(let i=0;i<pads.length;i++)for(let j=i+1;j<pads.length;j++){
+    const A=pads[i],B=pads[j];
+    if(A.net&&A.net===B.net) continue;
+    if(!layerHit(A.layer,B.layer)) continue;
+    const bridge=gapOf(A,B)-2*R.mask_expansion;
+    if(bridge<0)
+      warns.push({type:"阻焊",msg:`${A.ref} 与 ${B.ref} 阻焊开窗连成一片`,at:A.center});
+    else if(bridge+1e-9<R.min_mask_sliver)
+      warns.push({type:"阻焊桥",msg:`${A.ref}~${B.ref} 阻焊桥 ${bridge.toFixed(3)}mm < ${R.min_mask_sliver}mm`,at:A.center});
+  }
+
+  const poly=outlinePoly(b), edges=[];
+  for(let i=0;i<poly.length;i++) edges.push([poly[i],poly[(i+1)%poly.length]]);
+  for(const it of items){
+    let d=1e9;
+    for(const e of edges){
+      d = it.rect ? Math.min(d, segRectDist(e[0],e[1],...it.rect))
+                  : Math.min(d, segSegDist(it.a,it.b,e[0],e[1])-it.r);
+    }
+    if(d+1e-9<R.min_edge_clearance)
+      errs.push({type:"板边",msg:`${it.ref} 距板边 ${d.toFixed(3)}mm < ${R.min_edge_clearance}mm`,at:it.center});
+  }
+
+  for(const t of b.texts) if((t.size||1)+1e-9<R.min_text_height)
+    warns.push({type:"丝印",msg:`文字「${t.text}」字高 ${t.size}mm < ${R.min_text_height}mm`,at:[t.x,t.y]});
+
+  const nets={};
+  for(const c of b.components) for(const p of compPads(c)) if(p.net) (nets[p.net]=nets[p.net]||[]).push(p);
+  const conn=[];
+  for(const net in nets){
+    if(nets[net].length<2) continue;
+    const members=items.filter(it=>it.net===net);
+    const par=members.map((_,i)=>i);
+    const find=k=>{while(par[k]!==k){par[k]=par[par[k]];k=par[k];}return k;};
+    for(let i=0;i<members.length;i++)for(let j=i+1;j<members.length;j++){
+      if(!layerHit(members[i].layer,members[j].layer)) continue;
+      if(gapOf(members[i],members[j])<=0.01) par[find(j)]=find(i);
+    }
+    const groups=new Set(members.map((_,i)=>find(i))).size;
+    conn.push({net,pads:nets[net].length,groups,connected:groups===1});
+  }
+  return {ok:errs.length===0, errors:errs, warnings:warns, conn,
+          process:PROCESS, label:PROCESS_RULES[PROCESS].label};
+}
+
+/* ============ 渲染 ============ */
+const cv=document.getElementById("cv"), ctx=cv.getContext("2d");
+
+function resize(){
+  const r=cv.getBoundingClientRect(), dpr=window.devicePixelRatio||1;
+  cv.width=r.width*dpr; cv.height=r.height*dpr;
+  ctx.setTransform(dpr,0,0,dpr,0,0);
+  draw();
+}
+function sx(x){ return S.ox + x*S.scale; }
+function sy(y){ return S.oy + y*S.scale; }
+function wx(x){ return (x-S.ox)/S.scale; }
+function wy(y){ return (y-S.oy)/S.scale; }
+
+function draw(){
+  const W=cv.clientWidth, H=cv.clientHeight;
+  ctx.clearRect(0,0,W,H);
+  ctx.fillStyle="#0a0e13"; ctx.fillRect(0,0,W,H);
+  const b=S.board; if(!b) return;
+
+  // 网格
+  const g=1.0;
+  ctx.strokeStyle="#131b24"; ctx.lineWidth=1;
+  for(let x=0;x<=b.width;x+=g){ ctx.beginPath(); ctx.moveTo(sx(x),sy(0)); ctx.lineTo(sx(x),sy(b.height)); ctx.stroke(); }
+  for(let y=0;y<=b.height;y+=g){ ctx.beginPath(); ctx.moveTo(sx(0),sy(y)); ctx.lineTo(sx(b.width),sy(y)); ctx.stroke(); }
+
+  // 板框
+  const poly=outlinePoly(b);
+  ctx.beginPath(); poly.forEach((p,i)=> i?ctx.lineTo(sx(p[0]),sy(p[1])):ctx.moveTo(sx(p[0]),sy(p[1])));
+  ctx.closePath();
+  ctx.fillStyle="#16342a"; ctx.fill();
+  ctx.strokeStyle="#ffd24a"; ctx.lineWidth=2; ctx.stroke();
+
+  // 底层走线
+  if(S.showBottom){
+    ctx.strokeStyle=LAYER_COLOR["B.Cu"]; ctx.globalAlpha=.85; ctx.lineCap="round";
+    for(const t of b.tracks) if(t.layer==="B.Cu"){
+      ctx.lineWidth=Math.max(1,t.width*S.scale);
+      ctx.beginPath(); ctx.moveTo(sx(t.start[0]),sy(t.start[1])); ctx.lineTo(sx(t.end[0]),sy(t.end[1])); ctx.stroke();
+    }
+    ctx.globalAlpha=1;
+  }
+  // 顶层走线
+  ctx.strokeStyle=LAYER_COLOR["F.Cu"]; ctx.lineCap="round";
+  for(const t of b.tracks) if(t.layer==="F.Cu"){
+    ctx.lineWidth=Math.max(1,t.width*S.scale);
+    ctx.beginPath(); ctx.moveTo(sx(t.start[0]),sy(t.start[1])); ctx.lineTo(sx(t.end[0]),sy(t.end[1])); ctx.stroke();
+  }
+
+  // 元件丝印 + 焊盘
+  for(const c of b.components){
+    const fp=FOOTPRINTS[c.footprint]; if(!fp) continue;
+    const [bw,bh]=fp.body;
+    ctx.save();
+    ctx.translate(sx(c.x),sy(c.y)); ctx.rotate((c.rotation||0)*Math.PI/180);
+    ctx.strokeStyle=c.layer==="F.Cu"?"rgba(232,238,245,.55)":"rgba(143,160,180,.5)";
+    ctx.lineWidth=1;
+    ctx.strokeRect(-bw/2*S.scale,-bh/2*S.scale,bw*S.scale,bh*S.scale);
+    ctx.fillStyle="rgba(232,238,245,.9)";
+    ctx.font=`${Math.max(9,1.1*S.scale)}px ui-monospace,monospace`;
+    ctx.textAlign="center";
+    ctx.fillText(c.ref,0,-bh/2*S.scale-3);
+    ctx.restore();
+
+    for(const p of compPads(c)){
+      const onTop=c.layer==="F.Cu";
+      ctx.globalAlpha=onTop?1:.72;
+      ctx.fillStyle=onTop?PAD_COLOR:"#8f7a2a";
+      if(p.shape==="circle"){
+        ctx.beginPath(); ctx.arc(sx(p.wx),sy(p.wy),Math.max(p.w,p.h)/2*S.scale,0,7); ctx.fill();
+      } else {
+        ctx.fillRect(sx(p.wx-p.w/2),sy(p.wy-p.h/2),p.w*S.scale,p.h*S.scale);
+      }
+      if(p.drill){
+        ctx.fillStyle=DRILL_COLOR;
+        ctx.beginPath(); ctx.arc(sx(p.wx),sy(p.wy),p.drill/2*S.scale,0,7); ctx.fill();
+      }
+      ctx.globalAlpha=1;
+    }
+  }
+
+  // 过孔
+  for(const v of b.vias){
+    ctx.fillStyle=VIA_COLOR;
+    ctx.beginPath(); ctx.arc(sx(v.x),sy(v.y),(v.dia||0.8)/2*S.scale,0,7); ctx.fill();
+    ctx.fillStyle=DRILL_COLOR;
+    ctx.beginPath(); ctx.arc(sx(v.x),sy(v.y),(v.drill||0.4)/2*S.scale,0,7); ctx.fill();
+  }
+
+  // 文字
+  ctx.fillStyle="rgba(232,238,245,.85)"; ctx.textAlign="left";
+  for(const t of b.texts){
+    ctx.font=`${Math.max(9,(t.size||1)*S.scale)}px ui-monospace,monospace`;
+    ctx.fillText(t.text, sx(t.x), sy(t.y));
+  }
+
+  // 选中高亮
+  if(S.sel&&S.sel.type==="comp"){
+    const c=b.components.find(x=>x.ref===S.sel.id); if(c){
+      const fp=FOOTPRINTS[c.footprint];
+      if(fp){ const [bw,bh]=fp.body;
+        ctx.strokeStyle="#3ddc97"; ctx.lineWidth=2; ctx.setLineDash([5,3]);
+        ctx.strokeRect(sx(c.x-bw/2)-2,sy(c.y-bh/2)-2,bw*S.scale+4,bh*S.scale+4);
+        ctx.setLineDash([]);
+      }
+    }
+  }
+
+  // 放置预览
+  if(S.mode==="place"&&S.ghost){
+    const {footprint,x,y,rot:rr}=S.ghost, fp=FOOTPRINTS[footprint];
+    if(fp){
+      ctx.save(); ctx.translate(sx(x),sy(y)); ctx.rotate(rr*Math.PI/180);
+      ctx.globalAlpha=.55; ctx.strokeStyle="#3ddc97"; ctx.lineWidth=1;
+      const [bw,bh]=fp.body;
+      ctx.strokeRect(-bw/2*S.scale,-bh/2*S.scale,bw*S.scale,bh*S.scale);
+      ctx.fillStyle=PAD_COLOR;
+      for(const p of fp.pads){
+        if(p[5]==="circle"){ ctx.beginPath(); ctx.arc(p[1]*S.scale,p[2]*S.scale,Math.max(p[3],p[4])/2*S.scale,0,7); ctx.fill(); }
+        else ctx.fillRect((p[1]-p[3]/2)*S.scale,(p[2]-p[4]/2)*S.scale,p[3]*S.scale,p[4]*S.scale);
+      }
+      ctx.globalAlpha=1; ctx.restore();
+    }
+  }
+
+  // 走线预览
+  if(S.mode==="route"&&S.route.length){
+    const pts=S.route.slice();
+    const mp=[snapX(wx(S.mouse.x)),snapY(wy(S.mouse.y))];
+    if(pts.length===1) pts.push(...route45(pts[0],mp));
+    ctx.strokeStyle="#3ddc97"; ctx.lineWidth=1.5; ctx.setLineDash([4,3]);
+    ctx.beginPath(); ctx.moveTo(sx(pts[0][0]),sy(pts[0][1]));
+    for(let i=1;i<pts.length;i++) ctx.lineTo(sx(pts[i][0]),sy(pts[i][1]));
+    ctx.stroke(); ctx.setLineDash([]);
+    pts.forEach(p=>{ ctx.fillStyle="#3ddc97"; ctx.beginPath(); ctx.arc(sx(p[0]),sy(p[1]),3,0,7); ctx.fill(); });
+  }
+}
+
+function route45(a,b){
+  const dx=b[0]-a[0], dy=b[1]-a[1];
+  if(Math.abs(dx)<1e-9||Math.abs(dy)<1e-9||Math.abs(Math.abs(dx)-Math.abs(dy))<1e-9) return [];
+  if(Math.abs(dx)>Math.abs(dy)){
+    const mx=b[0]-(Math.abs(dx)-Math.abs(dy))*(dx>0?1:-1);
+    return [[mx,a[1]],[b[0],b[1]]];
+  }
+  const my=b[1]-(Math.abs(dy)-Math.abs(dx))*(dy>0?1:-1);
+  return [[a[0],my],[b[0],b[1]]];
+}
+function snapX(x){ return Math.round(x/S.grid)*S.grid; }
+function snapY(y){ return Math.round(y/S.grid)*S.grid; }
+
+/* ============ 命中测试 ============ */
+function hitTest(px,py){
+  const b=S.board;
+  // 过孔优先
+  for(let i=b.vias.length-1;i>=0;i--){
+    const v=b.vias[i];
+    if(Math.hypot(px-v.x,py-v.y)<=(v.dia||0.8)/2+0.15) return {type:"via",idx:i};
+  }
+  // 元件（按 body bbox，含一点余量）
+  for(let i=b.components.length-1;i>=0;i--){
+    const c=b.components[i], fp=FOOTPRINTS[c.footprint]; if(!fp) continue;
+    const [bw,bh]=fp.body;
+    const [lx,ly]=rot(px-c.x,py-c.y,-(c.rotation||0));
+    if(Math.abs(lx)<=bw/2+0.3 && Math.abs(ly)<=bh/2+0.3) return {type:"comp",id:c.ref};
+  }
+  // 走线
+  for(let i=b.tracks.length-1;i>=0;i--){
+    const t=b.tracks[i];
+    if(ptSegDist(px,py,t.start[0],t.start[1],t.end[0],t.end[1])<=t.width/2+0.2) return {type:"track",idx:i};
+  }
+  return null;
+}
+
+/* ============ 交互 ============ */
+cv.addEventListener("mousemove",e=>{
+  const r=cv.getBoundingClientRect();
+  S.mouse={x:e.clientX-r.left,y:e.clientY-r.top};
+  const mx=wx(S.mouse.x), my=wy(S.mouse.y);
+
+  if(S.pan){
+    S.ox=e.clientX-S.pan.sx; S.oy=e.clientY-S.pan.sy; draw(); return;
+  }
+  if(S.drag&&S.drag.type==="comp"){
+    const c=S.board.components.find(x=>x.ref===S.drag.id);
+    if(c){ c.x=snapX(mx-S.drag.dx); c.y=snapY(my-S.drag.dy); draw(); }
+    return;
+  }
+  if(S.mode==="place"){ S.ghost.x=snapX(mx); S.ghost.y=snapY(my); draw(); }
+  else if(S.mode==="route"){ draw(); }
+
+  document.getElementById("status").textContent=
+    `x=${mx.toFixed(2)} y=${my.toFixed(2)} mm · ${S.mode} · 缩放 ${S.scale.toFixed(1)}x`;
+});
+
+cv.addEventListener("mousedown",e=>{
+  const r=cv.getBoundingClientRect();
+  const mx=wx(e.clientX-r.left), my=wy(e.clientY-r.top);
+
+  if(e.button===1){ S.pan={sx:e.clientX-S.ox,sy:e.clientY-S.oy}; e.preventDefault(); return; }
+  if(e.button!==0) return;
+
+  if(S.mode==="place"&&S.ghost){
+    addComponent(S.ghost.footprint, snapX(mx), snapY(my), S.ghost.rot);
+    return;
+  }
+  if(S.mode==="route"){
+    const p=[snapX(mx),snapY(my)];
+    if(S.route.length===0){ S.route=[p]; }
+    else {
+      const last=S.route[S.route.length-1];
+      const mid=route45(last,p);
+      const pts=[last,...mid,p];
+      for(let i=0;i<pts.length-1;i++){
+        S.board.tracks.push({start:pts[i],end:pts[i+1],width:0.25,layer:LAYER_OF_ROUTE,net:S.routeNet||""});
+      }
+      S.route=[p];
+    }
+    draw(); updateInfo(); return;
+  }
+  if(S.mode==="del"){
+    const hit=hitTest(mx,my);
+    if(hit&&hit.type==="comp") removeComponent(hit.id);
+    else if(hit&&hit.type==="track") { S.board.tracks.splice(hit.idx,1); }
+    else if(hit&&hit.type==="via") { S.board.vias.splice(hit.idx,1); }
+    draw(); updateInfo(); return;
+  }
+  // select
+  const hit=hitTest(mx,my);
+  if(hit&&hit.type==="comp"){
+    S.sel={type:"comp",id:hit.id};
+    const c=S.board.components.find(x=>x.ref===hit.id);
+    S.drag={type:"comp",id:hit.id,dx:mx-c.x,dy:my-c.y};
+  } else { S.sel=null; }
+  draw();
+});
+
+window.addEventListener("mouseup",()=>{ S.drag=null; S.pan=null; });
+
+cv.addEventListener("wheel",e=>{
+  e.preventDefault();
+  const r=cv.getBoundingClientRect();
+  const mx=e.clientX-r.left, my=e.clientY-r.top;
+  const before=[wx(mx),wy(my)];
+  S.scale*= e.deltaY<0?1.12:1/1.12;
+  S.scale=Math.max(2,Math.min(120,S.scale));
+  S.ox=mx-before[0]*S.scale; S.oy=my-before[1]*S.scale;
+  draw();
+},{passive:false});
+
+window.addEventListener("keydown",e=>{
+  if(e.target.tagName==="INPUT") return;
+  if(e.key==="Escape"){ S.route=[]; S.ghost&&(S.mode="select",setMode("select")); draw(); }
+  if((e.key==="r"||e.key==="R")){ if(S.ghost) S.ghost.rot=(S.ghost.rot+90)%360; else rotateSel(); }
+  if(e.key==="Delete"||e.key==="Backspace"){
+    if(S.sel&&S.sel.type==="comp"){ removeComponent(S.sel.id); }
+  }
+});
+
+/* ============ 编辑操作 ============ */
+let LAYER_OF_ROUTE="F.Cu";
+
+function addComponent(footprint,x,y,rr){
+  const b=S.board;
+  let n=1, ref;
+  const pre = {R_:"R",C_:"C",LED:"D",SOT:"Q",SOIC:"U",DIP:"U",QFP:"U",QFN:"U",LQFP:"U",
+    MSOP:"U",HDR:"J",SW:"SW",TO:"Q",XTAL:"Y",TP:"TP",MH:"H",BAT:"BT",CAP:"C",BUZZER:"BZ",IND:"L",SOD:"D"}[footprint.split("-")[0]] || footprint[0].toUpperCase();
+  do{ ref=pre+n++; }while(b.components.some(c=>c.ref===ref));
+  b.components.push({ref,footprint,x,y,rotation:rr||0,layer:"F.Cu",value:footprint,nets:{}});
+  updateInfo(); draw();
+  return ref;
+}
+function removeComponent(ref){
+  const b=S.board;
+  b.components=b.components.filter(c=>c.ref!==ref);
+  S.sel=null; updateInfo(); draw();
+}
+function rotateSel(){
+  if(S.sel&&S.sel.type==="comp"){
+    const c=S.board.components.find(x=>x.ref===S.sel.id);
+    if(c){ c.rotation=((c.rotation||0)+90)%360; draw(); }
+  }
+}
+
+/* ============ 自动布线（简化版：MST + 45°） ============ */
+function autoRoute(){
+  const b=S.board;
+  const nets={};
+  for(const c of b.components) for(const p of compPads(c)) if(p.net){
+    // 从焊盘「外端」起布，避免密集引脚在封装内部出不来
+    const dx=p.wx-c.x, dy=p.wy-c.y, d=Math.hypot(dx,dy)||1;
+    const half=Math.max(p.w,p.h)/2;
+    (nets[p.net]=nets[p.net]||[]).push({
+      x:p.wx+dx/d*half, y:p.wy+dy/d*half, cx:p.wx, cy:p.wy, ref:c.ref});
+  }
+  const names=Object.keys(nets).filter(n=>nets[n].length>=2).sort((a,c)=>nets[a].length-nets[c].length);
+  let made=0, skipped=0;
+  for(const net of names){
+    const pts=nets[net];
+    const used=new Set([0]), rest=new Set(pts.map((_,i)=>i).slice(1));
+    const edges=[];
+    while(rest.size){
+      let best=null;
+      for(const i of used) for(const j of rest){
+        const d=Math.hypot(pts[i].x-pts[j].x,pts[i].y-pts[j].y);
+        if(!best||d<best[0]) best=[d,i,j];
+      }
+      edges.push([best[1],best[2]]); used.add(best[2]); rest.delete(best[2]);
+    }
+    for(const [i,j] of edges){
+      const a=[pts[i].x,pts[i].y], c=[pts[j].x,pts[j].y];
+      const segs=[[a, ...(route45(a,c).length?route45(a,c):[]), c]];
+      const poly=[a,...route45(a,c),c];
+      let ok=false;
+      for(const layer of ["F.Cu","B.Cu"]){
+        if(pathClear(b,poly,layer,net,0.25)){ ok=true;
+          const A=pts[i], C=pts[j];
+          b.tracks.push({start:[A.cx,A.cy],end:[A.x,A.y],width:0.25,layer,net});
+          for(let k=0;k<poly.length-1;k++)
+            b.tracks.push({start:poly[k],end:poly[k+1],width:0.25,layer,net});
+          b.tracks.push({start:[C.x,C.y],end:[C.cx,C.cy],width:0.25,layer,net});
+          made+=poly.length+1; break;
+        }
+      }
+      if(!ok) skipped++;
+    }
+  }
+  draw(); updateInfo();
+  setStatus(`自动布线完成：${made} 段${skipped?`，${skipped} 条被占用跳过`:""}`);
+}
+
+/* ---------- 网格 A* 布线（编辑器内置，覆盖上面的简化版） ---------- */
+function heapPush(h,it){ h.push(it); let i=h.length-1;
+  while(i>0){ const p=(i-1)>>1; if(h[p][0]<=h[i][0])break; const t=h[p];h[p]=h[i];h[i]=t; i=p; } }
+function heapPop(h){ const top=h[0], last=h.pop();
+  if(h.length){ h[0]=last; let i=0;
+    for(;;){ const l=2*i+1,r=l+1; let m=i;
+      if(l<h.length&&h[l][0]<h[m][0])m=l;
+      if(r<h.length&&h[r][0]<h[m][0])m=r;
+      if(m===i)break; const t=h[m];h[m]=h[i];h[i]=t; i=m; } }
+  return top; }
+
+function autoRoute(){
+  const b=S.board, grid=0.25, clr=b.rules.min_clearance, W=0.25;
+  const poly=outlinePoly(b), padm=3;
+  const x0=Math.min(...poly.map(p=>p[0]))-padm, y0=Math.min(...poly.map(p=>p[1]))-padm;
+  const x1=Math.max(...poly.map(p=>p[0]))+padm, y1=Math.max(...poly.map(p=>p[1]))+padm;
+  const nx=Math.ceil((x1-x0)/grid), ny=Math.ceil((y1-y0)/grid);
+  const grow=clr+W/2+grid*0.62;
+  const blocks={}, blocksV={};
+  function markInto(store,a,bb,r,tag,layers,expand){
+    const ax=a[0],ay=a[1],bx=bb[0],by=bb[1],rad=r+expand;
+    const ix0=Math.max(0,Math.floor((Math.min(ax,bx)-rad-x0)/grid));
+    const ix1=Math.min(nx,Math.ceil((Math.max(ax,bx)+rad-x0)/grid));
+    const iy0=Math.max(0,Math.floor((Math.min(ay,by)-rad-y0)/grid));
+    const iy1=Math.min(ny,Math.ceil((Math.max(ay,by)+rad-y0)/grid));
+    for(let ix=ix0;ix<=ix1;ix++){ const cx=x0+ix*grid;
+      for(let iy=iy0;iy<=iy1;iy++){ const cy=y0+iy*grid;
+        if(ptSegDist(cx,cy,ax,ay,bx,by)-r<=expand+1e-9){
+          for(const ly of layers){ const k=ix+","+iy+","+ly;
+            (store[k]=store[k]||new Set()).add(tag); } } } }
+  }
+  const growV=Math.max(grow, clr+0.4+grid*0.5);
+  function mark(a,bb,r,tag,layers,expand){
+    markInto(blocks,a,bb,r,tag,layers,expand);
+    markInto(blocksV,a,bb,r,tag,layers,growV);
+  }
+  const tagOf=it=>it.net||("@@"+it.ref);
+  for(const it of copperItems(b)){
+    const layers=it.layer==="*"?[0,1]:[it.layer==="F.Cu"?0:1];
+    mark(it.a,it.b,it.r,tagOf(it),layers,grow);
+  }
+  const cell=(x,y)=>[Math.min(nx,Math.max(0,Math.round((x-x0)/grid))),
+                     Math.min(ny,Math.max(0,Math.round((y-y0)/grid)))];
+  function passable(ix,iy,li,net,eps,useVia){
+    if(eps&&eps.length===2&&((ix===eps[0][0]&&iy===eps[0][1])||(ix===eps[1][0]&&iy===eps[1][1]))) return true;
+    const s=(useVia?blocksV:blocks)[ix+","+iy+","+li];
+    if(!s) return true;
+    if(s.size===1&&s.has(net)) return true;
+    return false;
+  }
+  const DIRS=[[1,0,1],[-1,0,1],[0,1,1],[0,-1,1],[1,1,1.4142],[1,-1,1.4142],[-1,1,1.4142],[-1,-1,1.4142]];
+  function astar(sx,sy,gx,gy,net,sl,el){
+    const eps=[[sx,sy],[gx,gy]], heap=[], g={}, came={};
+    for(const li of sl){ if(passable(sx,sy,li,net,eps)){ const k=sx+","+sy+","+li;
+      g[k]=0; came[k]=null; heapPush(heap,[Math.hypot(sx-gx,sy-gy),0,sx,sy,li]); } }
+    if(!heap.length) return null;
+    let exp=0;
+    while(heap.length){
+      const it=heapPop(heap), gg=it[1], ix=it[2], iy=it[3], li=it[4];
+      if(ix===gx&&iy===gy&&el.indexOf(li)>=0){
+        const path=[]; let k=ix+","+iy+","+li;
+        while(k!==null&&k!==undefined){ const p=k.split(",").map(Number); path.push(p); k=came[k]; }
+        return path.reverse();
+      }
+      const ck=ix+","+iy+","+li;
+      if(gg>g[ck]+1e-9) continue;
+      if(++exp>120000) return null;
+      for(const [dx,dy,c] of DIRS){
+        const jx=ix+dx, jy=iy+dy;
+        if(jx<0||jx>nx||jy<0||jy>ny) continue;
+        if(dx&&dy){ if(!passable(ix+dx,iy,li,net,eps)||!passable(ix,iy+dy,li,net,eps)) continue; }
+        if(!passable(jx,jy,li,net,eps)) continue;
+        const nk=jx+","+jy+","+li, ng=gg+c;
+        if(ng+1e-9<(g[nk]===undefined?1e18:g[nk])){
+          g[nk]=ng; came[nk]=ck;
+          heapPush(heap,[ng+Math.hypot(jx-gx,jy-gy),ng,jx,jy,li]);
+        }
+      }
+      const ol=1-li;
+      if((ix!==eps[0][0]||iy!==eps[0][1]) &&
+         passable(ix,iy,ol,net,eps,true) && passable(ix,iy,li,net,eps,true)){
+        const nk=ix+","+iy+","+ol, ng=gg+12;
+        if(ng+1e-9<(g[nk]===undefined?1e18:g[nk])){
+          g[nk]=ng; came[nk]=ck;
+          heapPush(heap,[ng+Math.hypot(ix-gx,iy-gy),ng,ix,iy,ol]);
+        }
+      }
+    }
+    return null;
+  }
+
+  // 收集网络
+  const nets={};
+  for(const c of b.components) for(const p of compPads(c)) if(p.net){
+    const dx=p.wx-c.x, dy=p.wy-c.y, d=Math.hypot(dx,dy)||1, half=Math.max(p.w,p.h)/2;
+    (nets[p.net]=nets[p.net]||[]).push({x:p.wx+dx/d*half, y:p.wy+dy/d*half,
+      cx:p.wx, cy:p.wy, type:p.type, layer:c.layer});
+  }
+  const names=Object.keys(nets).filter(n=>nets[n].length>=2)
+    .sort((a,c)=>nets[a].length-nets[c].length);
+
+  let made=0, vias=0, skipped=0, routed=0;
+
+  function segOK(p,q,li,net){
+    const n=Math.ceil(Math.hypot(q[0]-p[0],q[1]-p[1])/grid)+1;
+    for(let k2=0;k2<=n;k2++){
+      const t=k2/n, x=p[0]+(q[0]-p[0])*t, y=p[1]+(q[1]-p[1])*t;
+      const ix=Math.min(nx,Math.max(0,Math.round((x-x0)/grid)));
+      const iy=Math.min(ny,Math.max(0,Math.round((y-y0)/grid)));
+      if(!passable(ix,iy,li,net,null,false)) return false;
+    }
+    return true;
+  }
+  function emit(path,net){
+    let k=0;
+    while(k<path.length-1){
+      const li=path[k][2]; let m=k;
+      while(m<path.length-1&&path[m+1][2]===li) m++;
+      const keys=[k];
+      for(let t=k+1;t<m;t++){
+        const d1x=path[t][0]-path[t-1][0], d1y=path[t][1]-path[t-1][1];
+        const d2x=path[t+1][0]-path[t][0], d2y=path[t+1][1]-path[t][1];
+        if(d1x!==d2x||d1y!==d2y) keys.push(t);
+      }
+      keys.push(m);
+      const layer=li===0?"F.Cu":"B.Cu";
+      for(let u=0;u<keys.length-1;u++){
+        const A=path[keys[u]], B=path[keys[u+1]];
+        const p=[x0+A[0]*grid,y0+A[1]*grid], q=[x0+B[0]*grid,y0+B[1]*grid];
+        if(Math.hypot(q[0]-p[0],q[1]-p[1])>1e-6){
+          if(!segOK(p,q,li,net)){ skipped++; continue; }
+          b.tracks.push({start:p,end:q,width:W,layer,net});
+          mark(p,q,W/2,net,[li],grow);
+          made++;
+        }
+      }
+      if(m<path.length-1){
+        const vx=x0+path[m][0]*grid, vy=y0+path[m][1]*grid;
+        b.vias.push({x:vx,y:vy,dia:0.8,drill:0.4,net});
+        mark([vx,vy],[vx,vy],0.4,net,[0,1],grow);
+        vias++;
+      }
+      k=m+1;
+    }
+  }
+
+  for(const net of names){
+    const pts=nets[net];
+    const used=new Set([0]), rest=new Set(pts.map((_,i)=>i).slice(1)), edges=[];
+    while(rest.size){
+      let best=null;
+      for(const i of used) for(const j of rest){
+        const d=Math.hypot(pts[i].x-pts[j].x,pts[i].y-pts[j].y);
+        if(!best||d<best[0]) best=[d,i,j];
+      }
+      edges.push([best[1],best[2]]); used.add(best[2]); rest.delete(best[2]);
+    }
+    const layOf=p=>p.type==="tht"?[0,1]:(p.layer==="F.Cu"?[0]:[1]);
+    const sl=p=>layOf(p);
+    let ok=false;
+    for(const [i,j] of edges){
+      const A=pts[i], C=pts[j];
+      const s=cell(A.x,A.y), t=cell(C.x,C.y);
+      const path=astar(s[0],s[1],t[0],t[1],net,sl(A),sl(C));
+      if(!path){ skipped++; continue; }
+      ok=true;
+      const pl=path[0][2]===0?"F.Cu":"B.Cu";
+      if(segOK([A.cx,A.cy],[A.x,A.y],path[0][2],net)){
+        b.tracks.push({start:[A.cx,A.cy],end:[A.x,A.y],width:W,layer:pl,net});
+        mark([A.cx,A.cy],[A.x,A.y],W/2,net,[path[0][2]],grow); made++;
+      }
+      emit(path,net);
+      const tailLi=path[path.length-1][2], tail=tailLi===0?"F.Cu":"B.Cu";
+      if(segOK([C.x,C.y],[C.cx,C.cy],tailLi,net)){
+        b.tracks.push({start:[C.x,C.y],end:[C.cx,C.cy],width:W,layer:tail,net});
+        mark([C.x,C.y],[C.cx,C.cy],W/2,net,[tailLi],grow); made++;
+      }
+    }
+    if(ok) routed++;
+  }
+  draw(); updateInfo();
+  setStatus(`自动布线：${routed}/${names.length} 个网络，${made} 段走线，${vias} 个过孔`+(skipped?`，${skipped} 条未布通`:""));
+}
+
+function pathClear(b,poly,layer,net,w){
+  const items=copperItems(b);
+  for(let i=0;i<poly.length-1;i++){
+    const probe={a:poly[i],b:poly[i+1],r:w/2,net,layer};
+    for(const it of items){
+      if(it.net&&it.net===net) continue;
+      if(!layerHit(it.layer,layer)) continue;
+      if(gapOf(probe,it)<b.rules.min_clearance) return false;
+    }
+  }
+  return true;
+}
+
+/* ============ 导入导出 ============ */
+function download(name,text,mime){
+  const blob=new Blob([text],{type:mime||"text/plain;charset=utf-8"});
+  const a=document.createElement("a");
+  a.href=URL.createObjectURL(blob); a.download=name;
+  document.body.appendChild(a); a.click(); a.remove();
+  setTimeout(()=>URL.revokeObjectURL(a.href),2000);
+}
+function exportJSON(){ download((S.board.name||"board")+".json", JSON.stringify(S.board,null,2),"application/json"); }
+function renderSVGText(b){
+  const poly=outlinePoly(b), pad=4;
+  const x0=Math.min(...poly.map(p=>p[0]))-pad, y0=Math.min(...poly.map(p=>p[1]))-pad;
+  const x1=Math.max(...poly.map(p=>p[0]))+pad, y1=Math.max(...poly.map(p=>p[1]))+pad;
+  const k=12, X=v=>(v-x0)*k, Y=v=>(v-y0)*k;
+  const L=[`<svg xmlns="http://www.w3.org/2000/svg" width="${(x1-x0)*k}" height="${(y1-y0)*k}" viewBox="0 0 ${(x1-x0)*k} ${(y1-y0)*k}">`,
+    `<rect width="100%" height="100%" fill="#11161d"/>`,
+    `<polygon points="${poly.map(p=>X(p[0])+","+Y(p[1])).join(" ")}" fill="#1a3a2e" stroke="#ffd24a" stroke-width="2"/>`];
+  for(const t of b.tracks) if(t.layer==="B.Cu")
+    L.push(`<line x1="${X(t.start[0])}" y1="${Y(t.start[1])}" x2="${X(t.end[0])}" y2="${Y(t.end[1])}" stroke="#2f7de1" stroke-width="${t.width*k}" stroke-linecap="round" opacity=".85"/>`);
+  for(const t of b.tracks) if(t.layer==="F.Cu")
+    L.push(`<line x1="${X(t.start[0])}" y1="${Y(t.start[1])}" x2="${X(t.end[0])}" y2="${Y(t.end[1])}" stroke="#e04b3a" stroke-width="${t.width*k}" stroke-linecap="round"/>`);
+  for(const c of b.components){
+    for(const p of compPads(c)){
+      if(p.shape==="circle") L.push(`<circle cx="${X(p.wx)}" cy="${Y(p.wy)}" r="${Math.max(p.w,p.h)/2*k}" fill="#c9a227"/>`);
+      else L.push(`<rect x="${X(p.wx-p.w/2)}" y="${Y(p.wy-p.h/2)}" width="${p.w*k}" height="${p.h*k}" fill="#c9a227"/>`);
+      if(p.drill) L.push(`<circle cx="${X(p.wx)}" cy="${Y(p.wy)}" r="${p.drill/2*k}" fill="#11161d"/>`);
+    }
+    const fp=FOOTPRINTS[c.footprint];
+    if(fp) L.push(`<text x="${X(c.x)}" y="${Y(c.y-fp.body[1]/2)-4}" fill="#cfd8e3" font-size="11" font-family="monospace" text-anchor="middle">${c.ref}</text>`);
+  }
+  for(const v of b.vias){
+    L.push(`<circle cx="${X(v.x)}" cy="${Y(v.y)}" r="${(v.dia||0.8)/2*k}" fill="#b8c1cc"/><circle cx="${X(v.x)}" cy="${Y(v.y)}" r="${(v.drill||0.4)/2*k}" fill="#11161d"/>`);
+  }
+  L.push("</svg>");
+  return L.join("\n");
+}
+function exportSVG(){ download((S.board.name||"board")+".svg", renderSVGText(S.board), "image/svg+xml"); }
+function buildKiCadText(b){
+  const netNames=[...new Set([].concat(...b.components.map(c=>compPads(c).filter(p=>p.net).map(p=>p.net))))];
+  const nid={}; netNames.forEach((n,i)=>nid[n]=i+1);
+  const L=['(kicad_pcb (version 20240108) (generator "pcbmt-web") (generator_version "1.0")',
+    '  (general (thickness 1.6))','  (paper "A4")','  (layers',
+    '    (0 "F.Cu" signal)','    (31 "B.Cu" signal)','    (36 "B.SilkS" user "b.silkscreen")',
+    '    (37 "F.SilkS" user "f.silkscreen")','    (44 "Edge.Cuts" user)','  )',
+    '  (setup (pad_to_mask_clearance 0))','  (net 0 "")'];
+  netNames.forEach(n=>L.push(`  (net ${nid[n]} "${n}")`));
+  for(const c of b.components){
+    const fp=FOOTPRINTS[c.footprint]; if(!fp) continue;
+    L.push(`  (footprint "pcbmt:${c.footprint}" (layer "${c.layer}")`);
+    L.push(`    (at ${c.x.toFixed(4)} ${c.y.toFixed(4)} ${(c.rotation||0).toFixed(2)})`);
+    L.push(`    (property "Reference" "${c.ref}" (at ${c.x.toFixed(3)} ${(c.y-fp.body[1]/2-1.2).toFixed(3)} ${c.rotation||0}) (layer "F.SilkS") (effects (font (size 1 1) (thickness 0.15))))`);
+    L.push(`    (property "Value" "${c.value||c.footprint}" (at ${c.x.toFixed(3)} ${(c.y+fp.body[1]/2+1.2).toFixed(3)} ${c.rotation||0}) (layer "F.Fab") (effects (font (size 1 1) (thickness 0.15))))`);
+    L.push(`    (attr ${compPads(c).some(p=>p.type==="tht")?"through_hole":"smd"})`);
+    L.push(`    (fp_rect (start ${(-fp.body[0]/2).toFixed(3)} ${(-fp.body[1]/2).toFixed(3)}) (end ${(fp.body[0]/2).toFixed(3)} ${(fp.body[1]/2).toFixed(3)}) (stroke (width 0.12) (type solid)) (fill none) (layer "F.SilkS"))`);
+    for(const p of compPads(c)){
+      const shape=p.shape==="circle"?"circle":(p.shape==="roundrect"?"roundrect":"rect");
+      const layers=p.type==="tht"?'"*.Cu" "*.Mask"':`"${c.layer}" "${c.layer==="F.Cu"?"F.Paste":"B.Paste"}" "${c.layer==="F.Cu"?"F.Mask":"B.Mask"}"`;
+      L.push(`    (pad "${p.number}" ${p.type} ${shape} (at ${p.localx.toFixed(4)} ${p.localy.toFixed(4)}) (size ${p.w.toFixed(3)} ${p.h.toFixed(3)}) (layers ${layers})`+
+        (shape==="roundrect"?" (roundrect_rratio 0.25)":"")+(p.drill?` (drill ${p.drill.toFixed(3)})`:"")+
+        (p.net?` (net ${nid[p.net]} "${p.net}")`:"")+")");
+    }
+    L.push("  )");
+  }
+  const poly=outlinePoly(b);
+  for(let i=0;i<poly.length;i++){
+    const a=poly[i], c=poly[(i+1)%poly.length];
+    L.push(`  (gr_line (start ${a[0].toFixed(3)} ${a[1].toFixed(3)}) (end ${c[0].toFixed(3)} ${c[1].toFixed(3)}) (stroke (width 0.1) (type default)) (layer "Edge.Cuts"))`);
+  }
+  for(const t of b.tracks)
+    L.push(`  (segment (start ${t.start[0].toFixed(3)} ${t.start[1].toFixed(3)}) (end ${t.end[0].toFixed(3)} ${t.end[1].toFixed(3)}) (width ${t.width.toFixed(3)}) (layer "${t.layer}")${t.net?` (net ${nid[t.net]} "${t.net}")`:""})`);
+  for(const v of b.vias)
+    L.push(`  (via (at ${v.x.toFixed(3)} ${v.y.toFixed(3)}) (size ${(v.dia||0.8).toFixed(3)}) (drill ${(v.drill||0.4).toFixed(3)}) (layers "F.Cu" "B.Cu")${v.net?` (net ${nid[v.net]} "${v.net}")`:""})`);
+  L.push(")");
+  return L.join("\n")+"\n";
+}
+function exportKiCad(){ download((S.board.name||"board")+".kicad_pcb", buildKiCadText(S.board)); }
+function buildGerberFiles(b){
+  const g=v=>Math.round(v*1e6);
+  const files={};
+  const layerMap={"F.Cu":"gtl","B.Cu":"gbl","F.SilkS":"gto","Edge.Cuts":"gm1"};
+  for(const layer in layerMap){
+    const aps=[], map={}; let code=10;
+    const use=(sh,a,bb)=>{ const k=sh+":"+a.toFixed(3)+":"+(bb||0).toFixed(3);
+      if(map[k]===undefined){ map[k]=code; aps.push(sh==="C"?`%ADD${code}C,${a.toFixed(6)}*%`:`%ADD${code}${sh},${a.toFixed(6)}X${bb.toFixed(6)}*%`); code++; }
+      return map[k]; };
+    const body=["G04 PCBMakingTool web export*","%FSLAX46Y46*%","%MOMM*%","%LPD*%","G01*"];
+    let cur=null; const sel=c=>{ if(cur!==c){ body.push(`D${c}*`); cur=c; } };
+    if(layer==="F.Cu"||layer==="B.Cu"){
+      for(const t of b.tracks) if(t.layer===layer){ sel(use("C",t.width)); body.push(`X${g(t.start[0])}Y${g(t.start[1])}D02*`); body.push(`X${g(t.end[0])}Y${g(t.end[1])}D01*`); }
+      for(const c of b.components) if(c.layer===layer) for(const p of compPads(c)){
+        if(p.shape==="circle"||Math.abs(p.w-p.h)<1e-9) sel(use("C",Math.max(p.w,p.h)));
+        else sel(use("R",p.w,p.h));
+        body.push(`X${g(p.wx)}Y${g(p.wy)}D03*`);
+      }
+      for(const v of b.vias){ sel(use("C",v.dia||0.8)); body.push(`X${g(v.x)}Y${g(v.y)}D03*`); }
+    } else if(layer==="F.SilkS"){
+      sel(use("C",0.12));
+      for(const c of b.components) if(c.layer==="F.Cu"){
+        const fp=FOOTPRINTS[c.footprint]; if(!fp) continue;
+        const [bw,bh]=fp.body, pts=[[-bw/2,-bh/2],[bw/2,-bh/2],[bw/2,bh/2],[-bw/2,bh/2],[-bw/2,-bh/2]]
+          .map(p=>{ const [rx,ry]=rot(p[0],p[1],c.rotation||0); return [c.x+rx,c.y+ry]; });
+        body.push(`X${g(pts[0][0])}Y${g(pts[0][1])}D02*`);
+        pts.slice(1).forEach(p=>body.push(`X${g(p[0])}Y${g(p[1])}D01*`));
+      }
+    } else {
+      sel(use("C",0.1));
+      const poly=outlinePoly(b).concat([outlinePoly(b)[0]]);
+      body.push(`X${g(poly[0][0])}Y${g(poly[0][1])}D02*`);
+      poly.slice(1).forEach(p=>body.push(`X${g(p[0])}Y${g(p[1])}D01*`));
+    }
+    files[(b.name||"board")+"-"+layerMap[layer]+".gbr"]=`\n${[...[]].length?"":""}`+[...body.slice(0,5),...aps,...body.slice(5),"M02*"].join("\n")+"\n";
+  }
+  return files;
+}
+function exportGerber(){
+  const files=buildGerberFiles(S.board);
+  Object.keys(files).forEach(fn=>setTimeout(()=>download(fn,files[fn]),0));
+  setStatus("Gerber 已导出（4 个文件，浏览器可能提示多文件下载）");
+}
+
+/* ============ UI ============ */
+function setMode(m){
+  S.mode=m;
+  ["select","place","route","del"].forEach(x=>{
+    document.getElementById("m-"+x).classList.toggle("on",x===m);
+  });
+  if(m!=="place") S.ghost=null;
+  if(m!=="route") S.route=[];
+  draw();
+}
+function setStatus(t){ document.getElementById("status").textContent=t; }
+
+function updateInfo(){
+  const b=S.board; if(!b) return;
+  const nets=new Set();
+  b.components.forEach(c=>compPads(c).forEach(p=>p.net&&nets.add(p.net)));
+  const pads=b.components.reduce((s,c)=>s+compPads(c).length,0);
+  document.getElementById("info").innerHTML=`
+    <div class="kv"><span>板名</span><b>${b.name}</b></div>
+    <div class="kv"><span>尺寸</span><b>${b.width}×${b.height} mm</b></div>
+    <div class="kv"><span>元件</span><b>${b.components.length}</b></div>
+    <div class="kv"><span>焊盘</span><b>${pads}</b></div>
+    <div class="kv"><span>走线</span><b>${b.tracks.length}</b></div>
+    <div class="kv"><span>过孔</span><b>${b.vias.length}</b></div>
+    <div class="kv"><span>网络</span><b>${nets.size}</b></div>
+    <div class="kv"><span>工艺</span><b style="font-size:11px">${PROCESS_RULES[PROCESS].label}</b></div>`;
+}
+
+function renderFPList(filter){
+  const box=document.getElementById("fplist");
+  box.innerHTML="";
+  Object.keys(FOOTPRINTS).sort().filter(n=>!filter||n.toLowerCase().includes(filter.toLowerCase())||FOOTPRINTS[n].desc.includes(filter))
+  .forEach(n=>{
+    const fp=FOOTPRINTS[n];
+    const el=document.createElement("div");
+    el.className="item"; el.innerHTML=`<b>${n}</b><span>${fp.desc}<span class="pill">${fp.pads.length}pin</span></span>`;
+    el.onclick=()=>{
+      document.querySelectorAll("#fplist .item").forEach(x=>x.classList.remove("on"));
+      el.classList.add("on");
+      S.ghost={footprint:n,x:S.board.width/2,y:S.board.height/2,rot:0};
+      setMode("place");
+    };
+    box.appendChild(el);
+  });
+}
+
+function showDRC(res){
+  const box=document.getElementById("drcbox");
+  box.innerHTML=`<div class="hint" style="padding:2px 10px 6px">工艺档位：${res.label}</div>`;
+  if(res.ok) box.innerHTML+=`<div class="drc ok">✓ 无 DRC 错误（${res.warnings.length} 条提示）</div>`;
+  res.errors.slice(0,40).forEach(e=>{
+    box.innerHTML+=`<div class="drc err">[${e.type}] ${e.msg}</div>`;
+  });
+  res.warnings.slice(0,20).forEach(w=>{
+    box.innerHTML+=`<div class="drc warn">[${w.type}] ${w.msg}</div>`;
+  });
+  res.conn.forEach(c=>{
+    box.innerHTML+=`<div class="drc ${c.connected?"ok":"err"}">${c.connected?"✓":"✗"} ${c.net}：${c.pads} 焊盘 / ${c.groups} 块</div>`;
+  });
+}
+
+/* ============ 示例板 ============ */
+function loadDemo(){
+  const b=emptyBoard("demo",62,46);
+  const add=(fp,ref,x,y,rr,nets)=>{ b.components.push({ref,footprint:fp,x,y,rotation:rr||0,layer:"F.Cu",value:fp,nets:nets||{}}); };
+  add("QFP-32","U1",30,22,0,{"1":"3V3","2":"GND","3":"SDA","4":"SCL"});
+  add("HDR-1x4","J1",7,30,90,{"1":"3V3","2":"GND","3":"SDA","4":"SCL"});
+  add("R_0805","R1",14,11,90,{"1":"3V3","2":"SDA"});
+  add("R_0805","R2",19,11,90,{"1":"3V3","2":"SCL"});
+  add("R_0805","C1",40,11,90,{"1":"3V3","2":"GND"});
+  add("R_0805","C2",45,11,90,{"1":"3V3","2":"GND"});
+  add("R_0805","R3",52,28,90,{"1":"3V3","2":"LED_A"});
+  add("LED_0805","D1",52,35,90,{"1":"LED_A","2":"GND"});
+  b.texts.push({text:"PCBMT DEMO",x:30,y:42,layer:"F.SilkS",size:1.6});
+  S.board=b; S.sel=null; fitView(); updateInfo(); setStatus("示例板已载入，可拖动元件、点自动布线");
+}
+
+function fitView(){
+  const b=S.board; const W=cv.clientWidth, H=cv.clientHeight;
+  const poly=outlinePoly(b);
+  const w=Math.max(...poly.map(p=>p[0]))-Math.min(...poly.map(p=>p[0]));
+  const h=Math.max(...poly.map(p=>p[1]))-Math.min(...poly.map(p=>p[1]));
+  S.scale=Math.min((W-60)/w,(H-60)/h);
+  S.ox=(W-w*S.scale)/2 - Math.min(...poly.map(p=>p[0]))*S.scale;
+  S.oy=(H-h*S.scale)/2 - Math.min(...poly.map(p=>p[1]))*S.scale;
+  draw();
+}
+
+/* ============ 按钮绑定 ============ */
+document.getElementById("m-select").onclick=()=>setMode("select");
+document.getElementById("m-place").onclick=()=>setMode("place");
+document.getElementById("m-route").onclick=()=>setMode("route");
+document.getElementById("m-del").onclick=()=>setMode("del");
+document.getElementById("b-rot").onclick=rotateSel;
+document.getElementById("b-auto").onclick=autoRoute;
+document.getElementById("b-drc").onclick=()=>{ const r=runDRC(S.board); S.drc=r; showDRC(r); setStatus(r.ok?"DRC 通过":`发现 ${r.errors.length} 个 DRC 错误`); };
+document.getElementById("b-fit").onclick=fitView;
+document.getElementById("b-demo").onclick=loadDemo;
+document.getElementById("b-clear").onclick=()=>{ S.board=emptyBoard("untitled",60,40); S.sel=null; fitView(); updateInfo(); document.getElementById("drcbox").innerHTML='<div class="hint">点「DRC」检查…</div>'; };
+document.getElementById("b-json").onclick=exportJSON;
+document.getElementById("b-kicad").onclick=exportKiCad;
+document.getElementById("b-gerber").onclick=exportGerber;
+document.getElementById("b-svg").onclick=exportSVG;
+document.getElementById("b-open").onclick=()=>document.getElementById("file").click();
+document.getElementById("file").onchange=e=>{
+  const f=e.target.files[0]; if(!f) return;
+  const rd=new FileReader();
+  rd.onload=()=>{ try{
+      const data=JSON.parse(rd.result);
+      if(!data.components) throw new Error("不是 PCBMakingTool 板子 JSON");
+      S.board=data; fitView(); updateInfo(); setStatus("已导入 "+f.name);
+    }catch(err){ alert("导入失败："+err.message); } };
+  rd.readAsText(f);
+};
+document.getElementById("search").oninput=e=>renderFPList(e.target.value);
+document.getElementById("proc").onchange=e=>{
+  PROCESS=e.target.value;
+  setStatus("工艺档位："+PROCESS_RULES[PROCESS].label+"（DRC 将按此档位判定）");
+  updateInfo();
+  if(S.drc){ const r=runDRC(S.board); S.drc=r; showDRC(r); }
+};
+
+/* ============ 启动 ============ */
+window.addEventListener("resize",resize);
+renderFPList("");
+S.board=emptyBoard("untitled",60,40);
+resize(); fitView(); updateInfo();
+if(location.search.indexOf("demo")>=0){ loadDemo(); if(location.search.indexOf("route")>=0) autoRoute(); }
+if(location.search.indexOf("selftest")>=0){
+  try{
+    loadDemo(); autoRoute();
+    const d=runDRC(S.board);
+    const kicad=buildKiCadText(S.board);
+    const gb=buildGerberFiles(S.board);
+    const svg=renderSVGText(S.board);
+    document.title="SELFTEST_OK components="+S.board.components.length
+      +" pads="+S.board.components.reduce((s,c)=>s+compPads(c).length,0)
+      +" tracks="+S.board.tracks.length
+      +" drcErr="+d.errors.length
+      +" conn="+d.conn.filter(c=>c.connected).length+"/"+d.conn.length
+      +" kicad="+kicad.length+"B gerber="+Object.keys(gb).length+"f svg="+svg.length+"B"
+      +" | "+d.errors.slice(0,4).map(e=>e.type+":"+e.msg.slice(0,34)).join(" ;; ");
+    document.getElementById("status").textContent=document.title;
+  }catch(e){ document.title="SELFTEST_FAIL "+e.message+" @@ "+String(e.stack||"").replace(/\n/g," ").slice(0,320); }
+}
+</script>
+</body>
+</html>
