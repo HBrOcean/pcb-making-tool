@@ -3,6 +3,11 @@
 > 一套零依赖（纯 Python 标准库）的 PCB 设计内核，四层壳：**网页编辑器 / MCP / OpenAPI / 命令行**。
 > 原理图与 PCB 通过**网表双向联动**（带嘉立创EDA式「变更清单确认」），支持**铺铜 / 泪滴**，
 > DRC 按**嘉立创工艺档位**分级判定，几何用**旋转矩形精确求距**，下单前出 **DFM 报告 + SMT 坐标文件**。
+>
+> v2.2 对标 dsh-kicad / dsh-ecad / dsh-eda-mcp 等 AI-EDA 项目，新增：
+> **自动布局**（连接器贴边、去耦贴电源脚）、**布局/布线体检**（重叠/直角/自交/碎片）、
+> **EMC 检查**（IPC-2221 载流线宽、串扰、差分对）、**设计断言**（LED 电流/上拉/去耦容量，无法验证≠通过）、
+> **制板闸门**（DRC 错误/未布通拒绝导出，manifest 含 sha256 + zip）。
 
 [![npm](https://img.shields.io/badge/npm-pcb--making--tool-cb3837)](https://www.npmjs.com/package/pcb-making-tool)
 [![python](https://img.shields.io/badge/python-3.9%2B-3776ab)](https://www.python.org/)
@@ -143,6 +148,27 @@ pcbmt project --out ./out
 | 泪滴 `pcb_add_teardrops` | 走线与过孔/焊盘交接处生成三角形补铜，端点接孔与**走线中段穿孔**都能识别；重复调用先清空再重建 |
 | 铺铜渲染/制造 | SVG / HTML 分层显示；Gerber 以 G36/G37 region 输出，随 5 层 Gerber 一起导出 |
 
+### 自动布局 + 体检 + EMC + 设计断言 + 制板闸门（v2.2 新增）
+
+学习 [dsh-kicad](https://github.com/LuYanFCP/dsh-kicad)、[dsh-ecad](https://github.com/JingYu-er/dsh-ecad)、
+[dsh-eda-mcp](https://github.com/MCviseron/dsh-eda-mcp) 的设计思想（由工具判定、体检前置、无法验证≠通过），零依赖落地：
+
+| 能力 | 工具 | 行为 |
+|---|---|---|
+| 自动布局 | `pcb_auto_place` | 连接器沿板底边贴边、IC 板中央网格、晶振贴最近 IC、**去耦电容贴其 IC 电源焊盘**（同侧多颗自动错开）、其余小件按共用网络邻居就近，螺旋搜索避让重叠；可选按占位收缩板框 |
+| 布局体检 | `pcb_layout_audit` | 元件本体重叠（error）、去耦电容离电源焊盘 >5mm（warning）、连接器没贴边、晶振离 IC 太远 |
+| 布线体检 | `pcb_route_audit` | **异网走线交叉 = 短路（error）**、同网自交（info）、直角/≥130° 折返（warning）、单网过孔 >3（warning）、连续短段碎片（info）、每网络走线总长 |
+| EMC 检查 | `pcb_emc_check` | 按 **IPC-2221** 校核载流线宽（`currents` 声明各网电流，未声明按 0.5A 估算，2oz 档自动翻倍铜厚）、平行走线串扰（敏感网名单加权）、差分对间距提示、回流路径（铺铜）建议 |
+| 综合体检 | `pcb_audit` | DRC+DFM+布局+布线+EMC+连通性一次给全，附**下单前 checklist**（对标 eda_design_audit） |
+| 按网络加粗 | `pcb_set_net_widths` | 电源/GND 一键改线宽（前缀匹配 GND/DGND/AGND），低于工艺下限拒绝 |
+| 设计断言 | `pcb_check_design` | 把需求写成数值断言由网表+元件值判定：`led_current`（LED 电流=(Vrail−Vf)/R）、`resistance`（上拉/串联电阻范围）、`capacitance`（两网间去耦容量合计）、`same_net`（引脚必须共网）。`save_spec` 存进项目可空参重跑。**依据不足返回 cannot_verify，绝不算通过**（与 dsh-kicad 同一哲学） |
+| 制板闸门 | `pcb_fab_export` | DRC 有错 / 网络未连通 / DFM 超工艺下限 /（项目模式）一致性未过 → **拒绝导出并列出原因**；`force=true` 逃生（结果注明）。导出全套文件 + `manifest.json`（每个文件含 sha256）+ 整包 zip |
+
+```bash
+# 典型收尾流程：布局 → 布线 → 加粗 → 体检 → 交付
+pcb_auto_place → pcb_autoroute → pcb_set_net_widths → pcb_add_pour → pcb_audit → pcb_fab_export
+```
+
 ### 几何精度
 
 焊盘按**旋转矩形**（含元件旋转角）计算，线段-矩形用 Liang-Barsky 裁剪 + 四角求距：
@@ -203,12 +229,12 @@ pcbmt serve --port 8848
 cloudflared tunnel --url http://localhost:8848
 ```
 
-导入 `https://你的地址/openapi.json`（会识别出 42 个工具）。
+导入 `https://你的地址/openapi.json`（会识别出 50 个工具）。
 详细步骤：[`integrations/platforms.md`](./integrations/platforms.md)
 
 ---
 
-## 四、42 个工具
+## 四、50 个工具
 
 | 原理图 / 项目 | |
 |---|---|
@@ -225,6 +251,7 @@ cloudflared tunnel --url http://localhost:8848
 | `pcb_sch_erc` | 电气规则检查 |
 | `pcb_sch_render` | 渲染 SVG |
 | `pcb_sch_import` | 整张导入原理图 |
+| `pcb_check_design` | 设计断言（LED 电流/电阻/电容/共网，无法验证≠通过，可存项目重跑） |
 | `pcb_project_forward` | 前向标注（支持 dry_run 预览变更清单 + apply_ids 选择性应用） |
 | `pcb_project_back` | 反向标注 |
 | `pcb_project_compare` | 一致性对比 |
@@ -235,13 +262,17 @@ cloudflared tunnel --url http://localhost:8848
 | `pcb_create_board` / `pcb_load_demo` | 建板 / 示例 |
 | `pcb_list_footprints` | 30 种封装 |
 | `pcb_place_component` / `pcb_move_component` / `pcb_delete_component` | 元件操作 |
+| `pcb_auto_place` | 自动布局（连接器贴边/IC 居中/去耦贴电源脚/防重叠） |
 | `pcb_set_nets` / `pcb_set_netclass` | 网络 / 网络类 |
 | `pcb_route_track` / `pcb_add_via` / `pcb_autoroute` | 布线 |
 | `pcb_add_pour` / `pcb_add_teardrops` | 铺铜（孤岛自动移除）/ 泪滴 |
+| `pcb_set_net_widths` | 按网络批量改线宽（电源/GND 一键加粗） |
 | `pcb_export_pick_place` | SMT 坐标文件（嘉立创贴片 CSV） |
 | `pcb_run_drc` / `pcb_dfm_report` | 检查 |
+| `pcb_layout_audit` / `pcb_route_audit` / `pcb_emc_check` / `pcb_audit` | 布局 / 布线 / EMC 体检 + 综合体检 |
 | `pcb_list_process` / `pcb_set_process` | 工艺档位 |
 | `pcb_render` / `pcb_export` | 输出 |
+| `pcb_fab_export` | 制板交付包（闸门拦截不合格设计，manifest 含 sha256 + zip） |
 | `pcb_import_kicad` | 导入 KiCad 板 |
 | `pcb_summary` / `pcb_open_board` / `pcb_list_boards` | 查看 |
 
@@ -287,7 +318,14 @@ push.bat "feat: 原理图" --force    :: 跳过自测守门（测试环境坏了
 5. **无 3D 预览、无 push&shove 交互布线**。
 6. **铺铜区域是矩形**（真实 EDA 支持任意多边形），避让按栅格 0.25mm 计算，边缘略保守；铺铜不参与自动布线避障。
 7. 封装/符号库是内置的（30 / 43），加新项各一行代码。
-7. 反向标注只同步位号，不同步「PCB 上手工新增的元件」（会提示但不会自动补进原理图）。
+8. 反向标注只同步位号，不同步「PCB 上手工新增的元件」（会提示但不会自动补进原理图）。
+9. **自动布局是启发式**：按「连接器贴边 / IC 居中 / 去耦贴脚 / 邻居均值」分层摆放，能保证无重叠、
+   连接器贴边、去耦贴脚，但不如人工布局考虑散热/屏蔽/美观；布局后必须重跑布线。
+10. **EMC 检查是基础版**：IPC-2221 载流线宽、平行串扰、差分对提示只覆盖常见场景，
+    不做 SI/PI 仿真、回流路径是建议不是求解；电流靠 `currents` 声明，未声明的按 0.5A 估算。
+11. **设计断言不是 SPICE**：led_current 用闭合公式 (Vrail−Vf)/R，resistance/capacitance 只看两网间
+    直连元件（并联取等效）；需要真实仿真请导出 SPICE 网表喂 ngspice（对标 dsh-kicad 的做法）。
+12. **制板闸门拦截的是几何/连通性问题**：不能替你判断器件选型对错；`force` 导出的包不可直接下单。
 
 ---
 
@@ -295,10 +333,10 @@ push.bat "feat: 原理图" --force    :: 跳过自测守门（测试环境坏了
 
 ```
 .
-├── core.py                  PCB 内核
-├── schematic.py             原理图内核（符号库/连通性/网表/ERC/渲染/导出）
-├── project.py               原理图 ↔ PCB 联动
-├── toolapi.py               42 个工具
+├── core.py                  PCB 内核（DRC/DFM/布线/铺铜/布局/体检/EMC/制板闸门）
+├── schematic.py             原理图内核（符号库/连通性/网表/ERC/渲染/导出/设计断言）
+├── project.py               原理图 ↔ PCB 联动（断言随项目保存）
+├── toolapi.py               50 个工具
 ├── mcp_server.py / http_server.py / cli.py
 ├── bin/pcbmt.js             npm 启动器
 ├── build_web.py             注入符号库/封装库 → 两个单文件编辑器

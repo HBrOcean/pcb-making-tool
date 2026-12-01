@@ -640,6 +640,98 @@ def t_project_stats(args: Dict[str, Any]) -> Dict[str, Any]:
                         f"PCB {len(b.components)} 元件（DRC {'通过' if drc['ok'] else '有错'}）"))
 
 
+# ---------------- 体检 / 布局 / EMC / 断言 / 制板闸门（v2.2，对标 dsh-kicad / dsh-ecad / dsh-eda-mcp） ----------------
+def t_auto_place(args: Dict[str, Any]) -> Dict[str, Any]:
+    bid = str(args.get("board_id") or "main")
+    b = get_board(bid)
+    res = b.auto_place(fit_board=bool(args.get("fit_board", False)),
+                       margin=float(args.get("margin_mm", 5.0)),
+                       clear_tracks=bool(args.get("clear_tracks", True)))
+    save_board(bid, b)
+    return _ok(board_id=bid, **res, message=res["note"])
+
+
+def t_audit(args: Dict[str, Any]) -> Dict[str, Any]:
+    bid = str(args.get("board_id") or "main")
+    b = get_board(bid)
+    currents = {str(k): float(v) for k, v in (args.get("currents") or {}).items()}
+    res = b.audit(currents=currents, parallel_mm=float(args.get("parallel_mm", 15.0)))
+    return _ok(board_id=bid, **res, message=res["summary"])
+
+
+def t_layout_audit(args: Dict[str, Any]) -> Dict[str, Any]:
+    bid = str(args.get("board_id") or "main")
+    b = get_board(bid)
+    res = b.layout_audit(decap_max_mm=float(args.get("decap_max_mm", 4.0)),
+                         edge_max_mm=float(args.get("edge_max_mm", 6.0)))
+    return _ok(board_id=bid, **res, message=res["summary"])
+
+
+def t_route_audit(args: Dict[str, Any]) -> Dict[str, Any]:
+    bid = str(args.get("board_id") or "main")
+    b = get_board(bid)
+    res = b.route_audit()
+    return _ok(board_id=bid, **res, message=res["summary"])
+
+
+def t_emc_check(args: Dict[str, Any]) -> Dict[str, Any]:
+    bid = str(args.get("board_id") or "main")
+    b = get_board(bid)
+    currents = {str(k): float(v) for k, v in (args.get("currents") or {}).items()}
+    res = b.emc_check(currents,
+                      parallel_mm=float(args.get("parallel_mm", 15.0)),
+                      xtalk_gap=float(args.get("xtalk_gap_mm", 0.35)))
+    return _ok(board_id=bid, **res, message=res["summary"])
+
+
+def t_set_net_widths(args: Dict[str, Any]) -> Dict[str, Any]:
+    bid = str(args.get("board_id") or "main")
+    b = get_board(bid)
+    res = b.set_net_widths(float(args["width_mm"]),
+                           [str(x) for x in (args.get("nets") or [])],
+                           prefix_match=bool(args.get("prefix_match", False)))
+    if res["changed"]:
+        save_board(bid, b)
+    return _ok(board_id=bid, **res, message=res["message"])
+
+
+def t_check_design(args: Dict[str, Any]) -> Dict[str, Any]:
+    pid = str(args.get("project_id") or "main")
+    proj = get_project(pid)
+    checks = args.get("checks")
+    used_saved = False
+    if checks is None:
+        if not proj.checks:
+            raise PCBError("没有传入 checks，项目里也没有保存过断言。"
+                           "先传 checks（led_current / resistance / capacitance / same_net 四类），"
+                           "或之前用 save_spec=true 保存过")
+        checks = proj.checks
+        used_saved = True
+    elif args.get("save_spec", False):
+        proj.checks = [dict(c) for c in checks]
+        save_project(pid, proj)
+    res = proj.schematic.check_design(checks)
+    return _ok(project_id=pid, used_saved=used_saved, **res, message=res["summary"])
+
+
+def t_fab_export(args: Dict[str, Any]) -> Dict[str, Any]:
+    bid = str(args.get("board_id") or "main")
+    b = get_board(bid)
+    parity = None
+    if _origin.get(bid) == "project" or bid in _proj_cache:
+        try:
+            parity = projmod.compare(get_project(bid))
+        except Exception:
+            parity = None
+    out = str(args.get("out_dir") or os.path.join(OUT_DIR, f"{bid}_fab"))
+    res = core.export_fab(b, out, force=bool(args.get("force", False)),
+                          preset=args.get("preset"), parity=parity)
+    if res.get("ok"):
+        save_board(bid, b)
+    msg = res.get("message") or res.get("error") or ""
+    return _ok(board_id=bid, **res, message=msg)
+
+
 def t_list_boards(args: Dict[str, Any]) -> Dict[str, Any]:
     items = list_boards()
     projs = []
@@ -694,6 +786,15 @@ TOOL_IMPL = {
     "pcb_project_back": t_project_back,
     "pcb_project_compare": t_project_compare,
     "pcb_project_stats": t_project_stats,
+    # v2.2 体检 / 布局 / EMC / 断言 / 制板闸门
+    "pcb_auto_place": t_auto_place,
+    "pcb_audit": t_audit,
+    "pcb_layout_audit": t_layout_audit,
+    "pcb_route_audit": t_route_audit,
+    "pcb_emc_check": t_emc_check,
+    "pcb_set_net_widths": t_set_net_widths,
+    "pcb_check_design": t_check_design,
+    "pcb_fab_export": t_fab_export,
 }
 
 
@@ -987,6 +1088,81 @@ TOOLS: List[Dict[str, Any]] = [
     dict(name="pcb_project_stats",
          description="项目总览：原理图元件/网络/ERC 结果 + PCB 元件/DRC 结果 + 两者一致性。",
          inputSchema=_schema(dict(project_id=_p("string", "项目 ID", default="main")), [])),
+
+    # ---------------- 体检 / 布局 / EMC / 断言 / 制板闸门（v2.2） ----------------
+    dict(name="pcb_auto_place",
+         description="自动布局（对标 KiCad 生态 auto_place）：连接器沿板底边贴边、IC 板中央网格排布、"
+                     "晶振贴最近 IC、去耦电容贴其 IC 电源脚、其余小件按共用网络邻居就近，自动避让重叠。"
+                     "默认先清空走线/过孔（布局变了旧走线必然悬空），布完局请重跑 pcb_autoroute。",
+         inputSchema=_schema(dict(
+             board_id=_BOARD,
+             fit_board=_p("boolean", "按元件实际占位收缩板框（取整到 0.5mm）", default=False),
+             margin_mm=_p("number", "元件距板边的留白 mm", default=5.0),
+             clear_tracks=_p("boolean", "布局前清空走线/过孔/泪滴", default=True),
+         ), [])),
+    dict(name="pcb_audit",
+         description="一次性只读体检（综合 DRC+DFM+布局+布线+EMC+连通性）：返回 sections 明细、"
+                     "未连通网络清单和下单前 checklist。布线/铺铜/挪件之后跑一次，全绿再去导出。",
+         inputSchema=_schema(dict(
+             board_id=_BOARD,
+             currents=dict(type="object", description="各网络电流（A），如 {\"VCC\":0.5,\"MOTOR\":1.2}；未声明的电源网络按 0.5A 估算",
+                           additionalProperties=dict(type="number"), default={}),
+             parallel_mm=_p("number", "串扰扫描的平行长度阈值 mm", default=15.0),
+         ), [])),
+    dict(name="pcb_layout_audit",
+         description="布局体检：元件本体重叠、去耦电容离 IC 电源脚太远、连接器没贴边、晶振离 IC 太远。",
+         inputSchema=_schema(dict(
+             board_id=_BOARD,
+             decap_max_mm=_p("number", "去耦电容到 IC 电源焊盘的距离上限 mm", default=5.0),
+             edge_max_mm=_p("number", "连接器到板边的距离上限 mm", default=6.0),
+         ), [])),
+    dict(name="pcb_route_audit",
+         description="布线体检：走线自交叉（等效短路）、直角/锐角折返、单网过孔数过多、连续短段碎片，"
+                     "并给出每网络走线总长。",
+         inputSchema=_schema(dict(board_id=_BOARD), [])),
+    dict(name="pcb_emc_check",
+         description="EMC 基础检查：按 IPC-2221 校核电源网络载流线宽（currents 声明各网电流，未声明按 0.5A 估算）、"
+                     "平行走线串扰、差分对间距提示、回流路径（铺铜）建议。",
+         inputSchema=_schema(dict(
+             board_id=_BOARD,
+             currents=dict(type="object", description="各网络电流（A），如 {\"VCC\":0.5,\"VBAT\":1.5}",
+                           additionalProperties=dict(type="number"), default={}),
+             parallel_mm=_p("number", "平行长度阈值 mm（超过则报串扰风险）", default=15.0),
+             xtalk_gap_mm=_p("number", "平行间距阈值 mm（小于则计入串扰）", default=0.35),
+         ), [])),
+    dict(name="pcb_set_net_widths",
+         description="按网络批量修改已有走线的线宽（电源/GND 一键加粗，对标 eda_pcb_set_net_track_width）。"
+                     "prefix_match=true 时按前缀匹配（GND 匹配 GND/DGND/AGND）。",
+         inputSchema=_schema(dict(
+             board_id=_BOARD,
+             width_mm=_p("number", "目标线宽 mm（不得低于工艺下限）"),
+             nets=dict(type="array", description="网络名列表，如 [\"GND\",\"VCC\"]",
+                       items=dict(type="string")),
+             prefix_match=_p("boolean", "按前缀匹配网络名", default=False),
+         ), ["width_mm", "nets"])),
+    dict(name="pcb_check_design",
+         description="原理图设计断言检查（对标 dsh-kicad check_design）：把需求写成数值断言，由网表+元件值判定，"
+                     "无法验证不算通过。四类断言：led_current（LED 电流）、resistance（两网间电阻范围，如上拉）、"
+                     "capacitance（两网间电容合计，如去耦容量）、same_net（指定引脚必须共网）。"
+                     "save_spec=true 时把断言存进项目，之后改动原理图可直接重跑。",
+         inputSchema=_schema(dict(
+             project_id=_p("string", "项目 ID", default="main"),
+             checks=dict(type="array",
+                         description=("断言列表，如 [{\"kind\":\"led_current\",\"led\":\"D1\",\"min\":0.002,\"max\":0.02,"
+                                      "\"rail\":\"VCC\",\"rail_voltage\":3.3}]；min/max 支持数值或 SI 字符串（\"10k\"）"),
+                         items=dict(type="object")),
+             save_spec=_p("boolean", "把 checks 保存到项目（之后可空参重跑）", default=False),
+         ), [])),
+    dict(name="pcb_fab_export",
+         description="导出制板交付包（带闸门，对标 dsh-kicad export_fab）：DRC 有错 / 网络未连通 / DFM 超工艺下限 / "
+                     "（项目模式）一致性未过 → 拒绝导出并列出原因；force=true 可强制。导出 Gerber/钻孔/BOM/坐标/网表，"
+                     "生成含 sha256 的 manifest.json 并打 zip。",
+         inputSchema=_schema(dict(
+             board_id=_BOARD,
+             out_dir=_p("string", "输出目录（默认 ~/.pcbmt/out/<board>_fab）"),
+             preset=_p("string", "导出前套用的工艺档位", enum=["jlc_standard", "jlc_tight", "jlc_2oz", "prototype"]),
+             force=_p("boolean", "闸门未过也强制导出（结果会注明，不可直接下单）", default=False),
+         ), [])),
 ]
 
 TOOL_MAP = {t["name"]: t for t in TOOLS}

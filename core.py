@@ -16,17 +16,19 @@ PCBMakingTool Core —— 零依赖「可编辑 PCB」设计内核
 from __future__ import annotations
 
 import csv
+import hashlib
 import heapq
 import io
 import json
 import math
 import os
 import re
+import zipfile
 from dataclasses import dataclass, field
 from datetime import datetime
 from typing import Any, Dict, Iterable, List, Optional, Sequence, Tuple
 
-VERSION = "2.1.0"
+VERSION = "2.2.0"
 MM = 1.0
 LAYERS = ("F.Cu", "B.Cu", "F.SilkS", "B.SilkS", "Edge.Cuts")
 COPPER_LAYERS = ("F.Cu", "B.Cu")
@@ -250,6 +252,53 @@ def rotate_pt(px: float, py: float, deg: float) -> Tuple[float, float]:
 
 def round_n(v: float, n: int = 4) -> float:
     return float(f"{v:.{n}f}")
+
+
+def _rect_aabb(cx: float, cy: float, w: float, h: float, rot: float) -> Tuple[float, float, float, float]:
+    """旋转矩形的轴对齐包围盒 (x0, y0, x1, y1)。"""
+    r = math.radians(rot or 0.0)
+    c, s = abs(math.cos(r)), abs(math.sin(r))
+    hw = (w * c + h * s) / 2.0
+    hh = (w * s + h * c) / 2.0
+    return (cx - hw, cy - hh, cx + hw, cy + hh)
+
+
+def _aabb_gap(a: Tuple[float, float, float, float], b: Tuple[float, float, float, float]) -> float:
+    """两个轴对齐包围盒的间距（负值=重叠深度，取两轴重叠的最大值）。"""
+    dx = max(a[0], b[0]) - min(a[2], b[2])
+    dy = max(a[1], b[1]) - min(a[3], b[3])
+    if dx < 0 and dy < 0:
+        return max(dx, dy)
+    return max(dx, dy)
+
+
+def _parallel_overlap_len(a1, a2, b1, b2) -> float:
+    """两条共线/平行线段沿轴向的重叠长度（不平行返回 0）。"""
+    d = (a2[0] - a1[0], a2[1] - a1[1])
+    la = math.hypot(d[0], d[1])
+    if la < 1e-9:
+        return 0.0
+    ux, uy = d[0] / la, d[1] / la
+    db = (b2[0] - b1[0], b2[1] - b1[1])
+    lb = math.hypot(db[0], db[1])
+    if lb < 1e-9:
+        return 0.0
+    cross = abs(ux * db[1] / lb - uy * db[0] / lb)
+    if cross > 0.05:  # 夹角 > ~3°，不算平行
+        return 0.0
+    pa = (0.0, la)
+    pb = sorted(((b1[0] - a1[0]) * ux + (b1[1] - a1[1]) * uy,
+                 (b2[0] - a1[0]) * ux + (b2[1] - a1[1]) * uy))
+    return max(0.0, min(pa[1], pb[1]) - max(pa[0], pb[0]))
+
+
+def ipc2221_width(current_a: float, delta_t: float = 10.0, copper_oz: float = 1.0,
+                  internal: bool = False) -> float:
+    """IPC-2221 载流线宽（mm）。外层 k=0.048，内层 k=0.024；铜厚 1oz≈0.035mm。"""
+    k = 0.024 if internal else 0.048
+    area_mil2 = (current_a / (k * (delta_t ** 0.44))) ** (1.0 / 0.725)
+    t_mm = max(copper_oz, 0.5) * 0.035
+    return area_mil2 * 0.00064516 / t_mm
 
 
 # --------------------------------------------------------------------------
@@ -1367,6 +1416,573 @@ class Board:
             suggestion=(f"建议：切到「prototype」档或放宽线宽/间距后重排。" if fails else "当前设计在所选工艺档位内可直接投产。"),
         )
 
+    # ---------------- 元件几何（体检 / 自动布局用） ----------------
+    def _comp_aabb(self, ref: str) -> Tuple[float, float, float, float]:
+        """元件焊盘集合的轴对齐包围盒。"""
+        c = self._get(ref)
+        boxes = [_rect_aabb(p.x, p.y, p.w, p.h, p.rotation) for p in c.pads]
+        if not boxes:
+            body = FOOTPRINTS.get(c.footprint, {}).get("body") or (2.0, 2.0)
+            return _rect_aabb(c.x, c.y, body[0], body[1], c.rotation)
+        return (min(b[0] for b in boxes), min(b[1] for b in boxes),
+                max(b[2] for b in boxes), max(b[3] for b in boxes))
+
+    def _body_rect(self, comp: "Component") -> Tuple[float, float, float, float, float]:
+        """元件本体的旋转矩形（封装 body，未知封装退回焊盘包围盒）。"""
+        body = FOOTPRINTS.get(comp.footprint, {}).get("body")
+        if not body:
+            bb = self._comp_aabb(comp.ref)
+            return (comp.x, comp.y, max(bb[2] - bb[0], 0.1), max(bb[3] - bb[1], 0.1), comp.rotation)
+        return (comp.x, comp.y, body[0], body[1], comp.rotation)
+
+    @staticmethod
+    def _comp_class(c: "Component") -> str:
+        fp = (c.footprint or "").upper()
+        ref = (c.ref or "").upper()
+        if ref.startswith("J") or fp.startswith("HDR") or fp.startswith("CONN"):
+            return "connector"
+        if "XTAL" in fp or ref.startswith("Y"):
+            return "crystal"
+        return "generic"
+
+    def _power_nets(self) -> set:
+        return {n for n in self.nets() if n and self.netclass_of(n) in ("Power", "GND")}
+
+    # ---------------- 布局体检（对标 dsh-ecad stm32_pcb_layout） ----------------
+    def layout_audit(self, decap_max_mm: float = 5.0, edge_max_mm: float = 6.0) -> Dict[str, Any]:
+        """布局体检：元件本体重叠、去耦电容离 IC 电源脚、连接器贴边、晶振贴 IC。"""
+        errors: List[Dict[str, Any]] = []
+        warnings: List[Dict[str, Any]] = []
+        infos: List[Dict[str, Any]] = []
+        comps = list(self.components.values())
+        if not comps:
+            return dict(ok=True, errors=[], warnings=[], infos=[], summary="板上没有元件")
+
+        seen = set()
+        ics = []
+        for c in comps:
+            is_ic = (self._comp_class(c) == "generic"
+                     and (c.ref.upper().startswith("U") or len(c.pads) >= 8))
+            if is_ic and c.ref not in seen:
+                seen.add(c.ref)
+                ics.append(c)
+
+        # 1. 元件本体重叠
+        bodies = {c.ref: _rect_aabb(*self._body_rect(c)) for c in comps}
+        for i in range(len(comps)):
+            for j in range(i + 1, len(comps)):
+                a, b = comps[i], comps[j]
+                gap = _aabb_gap(bodies[a.ref], bodies[b.ref])
+                if gap < -0.2:
+                    errors.append(dict(
+                        type="comp_overlap", refs=[a.ref, b.ref],
+                        message=f"元件 {a.ref} 与 {b.ref} 本体重叠 ≥{abs(gap):.2f}mm，必须分开"))
+
+        # 2. 去耦电容距离（量「电容中心 ↔ IC 电源焊盘」，QFP 等焊盘离中心远的封装才不会误报）
+        power = self._power_nets()
+        for c in comps:
+            if not c.ref.upper().startswith("C"):
+                continue
+            nets_c = {p.net for p in c.pads if p.net in power}
+            if not nets_c:
+                continue
+            best = None
+            for u in ics:
+                if u.ref == c.ref:
+                    continue
+                for p in u.pads:
+                    if p.net not in nets_c:
+                        continue
+                    d = math.hypot(c.x - p.x, c.y - p.y)
+                    if best is None or d < best[0]:
+                        best = (d, u.ref, p.net)
+            if best and best[0] > decap_max_mm:
+                warnings.append(dict(
+                    type="decap_distance", ref=c.ref, to=best[1],
+                    distance_mm=round_n(best[0], 2),
+                    message=(f"去耦电容 {c.ref} 距 {best[1]} 的电源焊盘（{best[2]}）{best[0]:.1f}mm"
+                             f"（>{decap_max_mm}mm），高频去耦效果变差，建议 ≤{decap_max_mm}mm")))
+            elif best is None:
+                infos.append(dict(
+                    type="decap_unpaired", ref=c.ref,
+                    message=f"电容 {c.ref} 的电源网络没有共网的 IC，去耦对象不明确"))
+
+        # 3. 连接器贴边
+        poly = self.outline_polygon()
+        edges = [(poly[k], poly[(k + 1) % len(poly)]) for k in range(len(poly))]
+        for c in comps:
+            if self._comp_class(c) != "connector":
+                continue
+            d = min(seg_rect_dist(e[0], e[1], *self._body_rect(c)) for e in edges)
+            if d > edge_max_mm:
+                infos.append(dict(
+                    type="connector_edge", ref=c.ref, distance_mm=round_n(d, 2),
+                    message=f"连接器 {c.ref} 距板边 {d:.1f}mm，建议贴边摆放（≤{edge_max_mm}mm）便于插接"))
+
+        # 4. 晶振贴 IC
+        for c in comps:
+            if self._comp_class(c) != "crystal":
+                continue
+            best = None
+            for u in ics:
+                d = math.hypot(c.x - u.x, c.y - u.y)
+                if best is None or d < best[0]:
+                    best = (d, u.ref)
+            if best and best[0] > 5.0:
+                warnings.append(dict(
+                    type="crystal_distance", ref=c.ref, to=best[1],
+                    distance_mm=round_n(best[0], 2),
+                    message=f"晶振 {c.ref} 距最近的 IC {best[1]} 中心 {best[0]:.1f}mm（>5mm），时钟线过长易受干扰"))
+
+        ok = not errors
+        return dict(ok=ok, errors=errors, warnings=warnings, infos=infos,
+                    summary=(f"布局体检通过（{len(warnings)} 条提示）" if ok
+                             else f"布局有 {len(errors)} 处硬伤（元件重叠）"))
+
+    # ---------------- 布线体检（对标 dsh-ecad stm32_pcb_routing） ----------------
+    def _track_chains(self) -> List[List[Tuple[Tuple[float, float], str]]]:
+        """把同网络、共端点的走线段拼成折线。返回 [ [((x,y), net), ...], ... ]。"""
+        used = [False] * len(self.tracks)
+
+        def key(pt):
+            return (round(pt[0], 4), round(pt[1], 4))
+
+        index: Dict[Tuple[float, float], List[int]] = {}
+        for i, t in enumerate(self.tracks):
+            if t.net:
+                index.setdefault(key(t.start), []).append(i)
+                index.setdefault(key(t.end), []).append(i)
+        chains = []
+        for i in range(len(self.tracks)):
+            if used[i]:
+                continue
+            used[i] = True
+            t = self.tracks[i]
+            pts: List[Tuple[Tuple[float, float], str]] = [(t.start, t.net), (t.end, t.net)]
+            while True:
+                cand = [j for j in index.get(key(pts[-1][0]), [])
+                        if not used[j] and self.tracks[j].net == t.net]
+                if not cand:
+                    break
+                j = cand[0]
+                used[j] = True
+                tj = self.tracks[j]
+                nxt = tj.end if key(tj.start) == key(pts[-1][0]) else tj.start
+                pts.append((nxt, tj.net))
+            chains.append(pts)
+        return chains
+
+    def route_audit(self) -> Dict[str, Any]:
+        """布线体检：异网交叉短路（error）、同网自交（info）、直角/锐角折返、单网过孔数、连续短段碎片。"""
+        errors: List[Dict[str, Any]] = []
+        warnings: List[Dict[str, Any]] = []
+        infos: List[Dict[str, Any]] = []
+        chains = self._track_chains()
+
+        # 1. 同网自交（无害但难看）
+        for pts in chains:
+            flagged = False
+            for i in range(len(pts) - 1):
+                for j in range(i + 2, len(pts) - 1):
+                    if _seg_intersect(pts[i][0], pts[i + 1][0], pts[j][0], pts[j + 1][0]):
+                        infos.append(dict(
+                            type="track_self_cross", net=pts[i][1],
+                            x=round_n(pts[i][0][0]), y=round_n(pts[i][0][1]),
+                            message=f"网络 {pts[i][1]} 的走线在 ({round_n(pts[i][0][0])},{round_n(pts[i][0][1])}) 附近自交"
+                                    f"（同网不影响电气，建议理顺）"))
+                        flagged = True
+                        break
+                if flagged:
+                    break
+
+        # 2. 异网交叉 = 短路（DRC 的间距检查是数值近似，这里是显式相交判定）
+        trk = self.tracks
+        n = len(trk)
+        if n <= 4000:
+            for i in range(n):
+                a = trk[i]
+                for j in range(i + 1, n):
+                    b = trk[j]
+                    if a.layer != b.layer or not a.net or a.net == b.net:
+                        continue
+                    if _seg_intersect(a.start, a.end, b.start, b.end):
+                        errors.append(dict(
+                            type="track_short", refs=[f"T{i}", f"T{j}"],
+                            nets=[a.net, b.net],
+                            message=f"走线 T{i}({a.net}) 与 T{j}({b.net}) 直接交叉 = 短路，必须改道"))
+        if errors:
+            warnings.append(dict(type="short_summary", count=len(errors),
+                                 message=f"共发现 {len(errors)} 处异网走线交叉短路"))
+
+        # 3. 折角与碎片
+        right = sharp = 0
+        for pts in chains:
+            short_run = 0
+            for i in range(len(pts) - 2):
+                d1 = (pts[i + 1][0][0] - pts[i][0][0], pts[i + 1][0][1] - pts[i][0][1])
+                d2 = (pts[i + 2][0][0] - pts[i + 1][0][0], pts[i + 2][0][1] - pts[i + 1][0][1])
+                l1, l2 = math.hypot(*d1), math.hypot(*d2)
+                if l1 < 1e-9 or l2 < 1e-9:
+                    continue
+                if l1 < 0.6:
+                    short_run += 1
+                cosang = max(-1.0, min(1.0, (d1[0] * d2[0] + d1[1] * d2[1]) / (l1 * l2)))
+                turn = math.degrees(math.acos(cosang))  # 0=直行 90=直角 ≥130=折返
+                if 84 <= turn <= 96:
+                    right += 1
+                elif turn >= 130:
+                    sharp += 1
+            if short_run >= 3:
+                infos.append(dict(type="track_fragments",
+                                  message="存在连续 3 段以上的短段（布线碎片），建议重布这一段"))
+        if right:
+            warnings.append(dict(
+                type="track_right_angle", count=right,
+                message=f"发现 {right} 处直角走线（建议 45° 折角：直角处蚀刻易残留酸角、阻抗不连续）"))
+        if sharp:
+            warnings.append(dict(
+                type="track_sharp_turn", count=sharp,
+                message=f"发现 {sharp} 处 ≥130° 锐角折返，建议改走 45° 或分两段拐"))
+        via_by_net: Dict[str, int] = {}
+        for v in self.vias:
+            via_by_net[v.net] = via_by_net.get(v.net, 0) + 1
+        for n, k in sorted(via_by_net.items()):
+            if k > 3:
+                warnings.append(dict(
+                    type="via_count", net=n, count=k,
+                    message=f"网络 {n} 用了 {k} 个过孔（>3），换层越多回流路径越差"))
+        lens: Dict[str, float] = {}
+        for t in self.tracks:
+            if t.net:
+                lens[t.net] = lens.get(t.net, 0.0) + math.hypot(
+                    t.end[0] - t.start[0], t.end[1] - t.start[1])
+        return dict(ok=not errors, errors=errors, warnings=warnings, infos=infos,
+                    track_length_by_net={k: round_n(v, 1) for k, v in sorted(lens.items())},
+                    summary=(f"布线体检通过：{len(chains)} 条折线 / {len(self.vias)} 个过孔"
+                             + (f"，直角 {right} 处" if right else ""))
+                    if not errors else f"布线有 {len(errors)} 处自交叉")
+
+    # ---------------- EMC 基础检查（对标 dsh-ecad stm32_emc） ----------------
+    def emc_check(self, currents: Optional[Dict[str, float]] = None,
+                  parallel_mm: float = 15.0, xtalk_gap: float = 0.35) -> Dict[str, Any]:
+        """EMC 基础检查：载流线宽（IPC-2221）、平行长段串扰、差分对、回流路径提示。
+
+        currents 形如 {"VCC": 0.5, "MOTOR": 1.2}（A）；未声明电流的电源网络按 0.5A 估算。
+        """
+        violations: List[Dict[str, Any]] = []
+        warnings: List[Dict[str, Any]] = []
+        infos: List[Dict[str, Any]] = []
+        declared = {str(k): float(v) for k, v in (currents or {}).items()}
+        power_nets = sorted(n for n in self.nets() if n and self.netclass_of(n) in ("Power", "GND"))
+        eff: Dict[str, float] = {}
+        for n in power_nets:
+            if n in declared:
+                eff[n] = declared.pop(n)
+            else:
+                eff[n] = 0.5
+                infos.append(dict(
+                    type="current_unknown", net=n,
+                    message=f"电源网络 {n} 未声明电流，按 0.5A 估算（emc_check 支持 currents 参数精确声明）"))
+        for n, cur in declared.items():
+            if n in self.nets():
+                eff[n] = cur
+            else:
+                infos.append(dict(type="current_no_net", net=n,
+                                  message=f"声明的网络 {n} 在板上不存在"))
+
+        # 1. 载流线宽
+        copper_oz = 2.0 if "2oz" in self.process else 1.0
+        for n, cur in sorted(eff.items()):
+            if cur < 0.2:
+                continue
+            need = ipc2221_width(cur, copper_oz=copper_oz)
+            widths = [t.width for t in self.tracks if t.net == n]
+            pour_a = sum(p.area_mm2 for p in self.pours if p.net == n)
+            if not widths:
+                if pour_a <= 0:
+                    infos.append(dict(type="unrouted_power", net=n,
+                                      message=f"电源网络 {n} 尚未布线也没有铺铜"))
+                continue
+            actual = min(widths)
+            if actual + 1e-9 < need:
+                violations.append(dict(
+                    type="current_width", net=n, current_a=cur,
+                    need_mm=round_n(need, 3), actual_mm=round_n(actual, 3),
+                    message=(f"电源网 {n} 载流 {cur:g}A 需要线宽 ≥{need:.2f}mm（IPC-2221 @ {copper_oz:g}oz/ΔT10°C），"
+                             f"实际最小 {actual:.2f}mm —— 加宽走线（pcb_set_net_widths）或铺铜分流")))
+
+        # 2. 平行长段串扰
+        trk = self.tracks
+        pair_len: Dict[Tuple[str, str], float] = {}
+        if len(trk) <= 1500:
+            for i in range(len(trk)):
+                a = trk[i]
+                if not a.net:
+                    continue
+                for j in range(i + 1, len(trk)):
+                    b = trk[j]
+                    if not b.net or a.net == b.net or a.layer != b.layer:
+                        continue
+                    ov = _parallel_overlap_len(a.start, a.end, b.start, b.end)
+                    if ov <= 0:
+                        continue
+                    gap = seg_seg_dist(a.start, a.end, b.start, b.end) - a.width / 2 - b.width / 2
+                    if gap <= xtalk_gap:
+                        key2 = tuple(sorted((a.net, b.net)))
+                        pair_len[key2] = pair_len.get(key2, 0.0) + ov
+        else:
+            infos.append(dict(type="crosstalk_skipped",
+                              message=f"走线段数 {len(trk)} 过多，串扰扫描已跳过"))
+        sensitive = ("CLK", "XTAL", "OSC", "SW", "RESET", "EN", "PWM", "RF", "ANT")
+        for (na, nb), L in sorted(pair_len.items(), key=lambda kv: -kv[1]):
+            if L < parallel_mm:
+                continue
+            is_sens = any(w in (na + " " + nb).upper() for w in sensitive)
+            item = dict(type="crosstalk", nets=[na, nb], parallel_mm=round_n(L, 1),
+                        message=f"{na} 与 {nb} 贴身平行 {L:.1f}mm（间距≤{xtalk_gap}mm）")
+            if is_sens:
+                item["message"] += "，涉及敏感信号（时钟/开关/复位），建议拉开间距或用地线隔离"
+                violations.append(item)
+            else:
+                item["message"] += "，有串扰风险"
+                warnings.append(item)
+
+        # 3. 差分对
+        by_base: Dict[str, Dict[str, str]] = {}
+        for n in self.nets():
+            if not n:
+                continue
+            m = re.match(r"^(.+?)[-_]([PNM])$", n.upper())
+            if m:
+                by_base.setdefault(m.group(1), {})[m.group(2)] = n
+        for base, sfx in sorted(by_base.items()):
+            if not ("P" in sfx and "N" in sfx):
+                continue
+            na, nb = sfx["P"], sfx["N"]
+            tr_a = [t for t in trk if t.net == na][:40]
+            tr_b = [t for t in trk if t.net == nb][:40]
+            if not tr_a or not tr_b:
+                continue
+            gaps, L = [], 0.0
+            for a in tr_a:
+                for b in tr_b:
+                    gaps.append(seg_seg_dist(a.start, a.end, b.start, b.end))
+                    if a.layer == b.layer:
+                        L += _parallel_overlap_len(a.start, a.end, b.start, b.end)
+            infos.append(dict(
+                type="diff_pair", nets=[na, nb],
+                min_gap_mm=round_n(min(gaps), 3), parallel_mm=round_n(L, 1),
+                message=(f"差分对 {na}/{nb}：最小间距 {min(gaps):.2f}mm、平行走线 {L:.1f}mm"
+                         f"（等长等距请人工确认）")))
+
+        # 4. 回流路径提示
+        gnd = [n for n in power_nets if n.upper().startswith("GND")]
+        if gnd and not self.pours and len(self.nets()) > 5:
+            infos.append(dict(
+                type="return_path", net=gnd[0],
+                message="板上还没有铺铜：建议底层铺 GND 铜为信号提供回流路径（铺完重跑 DRC）"))
+
+        return dict(ok=not violations, violations=violations, warnings=warnings, infos=infos,
+                    currents={n: round_n(v, 3) for n, v in sorted(eff.items())},
+                    summary=(f"EMC 检查通过（{len(warnings)} 条提示）" if not violations
+                             else f"EMC 有 {len(violations)} 条违规（载流线宽/串扰）"))
+
+    # ---------------- 按网络批量改线宽（对标 eda_pcb_set_net_track_width） ----------------
+    def set_net_widths(self, width: float, nets: Sequence[str],
+                       prefix_match: bool = False) -> Dict[str, Any]:
+        """按网络名批量修改走线线宽（电源/GND 一键加粗）。prefix_match=True 时按前缀匹配（如 GND 匹配 GND、DGND）。"""
+        if width <= 0:
+            raise PCBError("线宽必须为正数")
+        wmin = float(self.rules.get("min_track_width", 0.1))
+        if width + 1e-9 < wmin:
+            raise PCBError(f"线宽 {width}mm 低于工艺下限 {wmin}mm（可用 pcb_set_process 换档位，或选更大线宽）")
+        names = [str(n) for n in nets if str(n)]
+        changed = 0
+        by_net: Dict[str, int] = {}
+        for t in self.tracks:
+            hit = (t.net in names) if not prefix_match else \
+                any(t.net and t.net.upper().startswith(n.upper()) for n in names)
+            if hit:
+                t.width = float(width)
+                changed += 1
+                by_net[t.net] = by_net.get(t.net, 0) + 1
+        return dict(changed=changed, by_net=by_net,
+                    message=(f"已把 {changed} 段走线改为 {width}mm："
+                             + "、".join(f"{k}×{v}" for k, v in sorted(by_net.items())))
+                    if changed else "没有匹配到任何走线（先布线或检查网络名）")
+
+    # ---------------- 自动布局（对标 dsh-kicad auto_place / dsh-ecad stm32_pcb_place） ----------------
+    def auto_place(self, fit_board: bool = False, margin: float = 5.0,
+                   clear_tracks: bool = True) -> Dict[str, Any]:
+        """启发式自动布局：连接器沿底边贴边、IC 板中央网格、晶振贴 IC、
+        去耦电容贴其 IC 电源脚、其余小件按共用网络邻居就近，螺旋搜索避让重叠。
+
+        默认清空走线/过孔/泪滴（布局变了旧走线必然悬空），之后重跑 pcb_autoroute。
+        fit_board=True 时按元件实际占位收缩板框（宽度/高度向上取整到 0.5mm）。
+        """
+        if not self.components:
+            return dict(placed=[], counts={}, note="板上没有元件")
+        if clear_tracks:
+            self.tracks.clear()
+            self.vias.clear()
+            self.teardrops.clear()
+
+        comps = list(self.components.values())
+
+        def cls(c: "Component") -> str:
+            k = self._comp_class(c)
+            if k == "generic" and (c.ref.upper().startswith("U") or len(c.pads) >= 8):
+                return "ic"
+            return k
+
+        conns = sorted([c for c in comps if cls(c) == "connector"], key=lambda c: c.x)
+        ics = sorted([c for c in comps if cls(c) == "ic"], key=lambda c: (-len(c.pads), c.ref))
+        crystals = [c for c in comps if cls(c) == "crystal"]
+        rest = [c for c in comps if cls(c) == "generic"]
+        caps = [c for c in rest if c.ref.upper().startswith("C")]
+        others = [c for c in rest if not c.ref.upper().startswith("C")]
+        power = self._power_nets()
+
+        def body_wh(c: "Component") -> Tuple[float, float]:
+            br = self._body_rect(c)
+            return max(br[2], 2.0), max(br[3], 2.0)
+
+        m = max(float(margin), 2.0)
+        placed_boxes: Dict[str, Tuple[float, float, float, float]] = {}
+
+        def try_place(c: "Component", x: float, y: float) -> bool:
+            bw, bh = body_wh(c)
+            for r in range(60):
+                step = 1.5 * r
+                cands = [(x, y)] if r == 0 else [
+                    (x + step * math.cos(a * math.pi / 4), y + step * math.sin(a * math.pi / 4))
+                    for a in range(8)]
+                for cx, cy in cands:
+                    cx = min(max(cx, m), max(self.width - m, m))
+                    cy = min(max(cy, m), max(self.height - m, m))
+                    bb = _rect_aabb(cx, cy, bw, bh, c.rotation)
+                    if all(_aabb_gap(bb, pb) >= 1.0 for pb in placed_boxes.values()):
+                        self.move(c.ref, x=round_n(cx), y=round_n(cy))
+                        placed_boxes[c.ref] = self._comp_aabb(c.ref)
+                        return True
+            # 兜底：保留在原位置（重叠交给 layout_audit 报告）
+            placed_boxes[c.ref] = self._comp_aabb(c.ref)
+            return False
+
+        # 1. 连接器：沿底边均布（贴边便于插接）
+        n = len(conns)
+        x_lo, x_hi = m + 4.0, self.width - m - 4.0
+        for i, c in enumerate(conns):
+            x = (x_lo + (x_hi - x_lo) * i / (n - 1)) if n > 1 else (x_lo + x_hi) / 2
+            try_place(c, x, self.height - m - 1.0)
+
+        # 2. IC：板中央网格（焊盘多的排前面）
+        if ics:
+            cols = max(1, int(math.ceil(math.sqrt(len(ics)))))
+            max_w = max(body_wh(c)[0] for c in ics)
+            max_h = max(body_wh(c)[1] for c in ics)
+            sx, sy = max_w + 8.0, max_h + 8.0
+            ox = self.width / 2 - (cols - 1) * sx / 2
+            oy = self.height / 2 - ((len(ics) - 1) // cols) * sy / 2
+            for i, c in enumerate(ics):
+                try_place(c, ox + (i % cols) * sx, oy + (i // cols) * sy)
+
+        # 3. 晶振：贴最近的 IC
+        for c in crystals:
+            if ics:
+                u = min(ics, key=lambda u: math.hypot(c.x - u.x, c.y - u.y))
+                _, uh = body_wh(u)
+                try_place(c, u.x, u.y - uh / 2 - 4.0)
+            else:
+                try_place(c, self.width / 2, self.height / 2)
+
+        # 4. 去耦电容：贴其 IC 的电源焊盘（每焊盘一颗；同侧多颗沿垂直方向错开，择优摆放）
+        used_pads: set = set()
+        cap_count: Dict[str, int] = {}
+        cap_centers: List[Tuple[float, float]] = []
+        for c in caps:
+            nets_c = {p.net for p in c.pads if p.net in power}
+            best = None
+            for u in ics:
+                for p in u.pads:
+                    if p.net in nets_c and (u.ref, p.number) not in used_pads:
+                        d = math.hypot(p.x - c.x, p.y - c.y)
+                        if best is None or d < best[0]:
+                            best = (d, u, p)
+            if best is None:  # 电源脚都被占了就退回任意电源脚
+                for u in ics:
+                    for p in u.pads:
+                        if p.net in nets_c:
+                            d = math.hypot(p.x - c.x, p.y - c.y)
+                            if best is None or d < best[0]:
+                                best = (d, u, p)
+            if best:
+                _, u, p = best
+                used_pads.add((u.ref, p.number))
+                dx, dy = p.x - u.x, p.y - u.y
+                L = math.hypot(dx, dy) or 1.0
+                ux, uy = dx / L, dy / L
+                base = (p.x + ux * 2.5, p.y + uy * 2.5)
+                k = cap_count.get(u.ref, 0)
+                cap_count[u.ref] = k + 1
+                cands = [base]
+                if k:
+                    px, py = -uy, ux
+                    for s in (3.4, -3.4, 6.8, -6.8):
+                        cands.append((base[0] + px * s, base[1] + py * s))
+
+                def pick(tgts):
+                    free = [t for t in tgts
+                            if all(math.hypot(t[0] - cc[0], t[1] - cc[1]) >= 3.4
+                                   for cc in cap_centers)]
+                    pool = free or tgts
+                    return min(pool, key=lambda t: math.hypot(t[0] - p.x, t[1] - p.y))
+
+                tgt = pick(cands)
+                try_place(c, tgt[0], tgt[1])
+                cap_centers.append((c.x, c.y))
+            else:
+                try_place(c, self.width / 2, self.height / 2)
+                cap_centers.append((c.x, c.y))
+
+        # 5. 其余小件：按共用网络的邻居均值就近
+        for c in others:
+            nets_c = {p.net for p in c.pads if p.net}
+            anchors = [(b.x, b.y) for b in ics + conns
+                       if {p.net for p in b.pads} & nets_c]
+            if anchors:
+                tx = sum(p[0] for p in anchors) / len(anchors)
+                ty = sum(p[1] for p in anchors) / len(anchors)
+            else:
+                tx, ty = self.width / 2, self.height / 2
+            try_place(c, tx, ty)
+
+        # 6. 自适应板框
+        new_size = None
+        if fit_board and placed_boxes:
+            x0 = min(bb[0] for bb in placed_boxes.values())
+            y0 = min(bb[1] for bb in placed_boxes.values())
+            x1 = max(bb[2] for bb in placed_boxes.values())
+            y1 = max(bb[3] for bb in placed_boxes.values())
+            w = math.ceil((x1 - x0 + 2 * m) * 2) / 2.0
+            h = math.ceil((y1 - y0 + 2 * m) * 2) / 2.0
+            dx, dy = -x0 + m, -y0 + m
+            if abs(dx) > 1e-9 or abs(dy) > 1e-9:
+                for c in comps:
+                    self.move(c.ref, x=round_n(c.x + dx), y=round_n(c.y + dy))
+            self.set_size(w, h)
+            new_size = [round_n(w), round_n(h)]
+
+        return dict(
+            placed=[dict(ref=c.ref, at=[c.x, c.y]) for c in sorted(comps, key=lambda c: c.ref)],
+            counts=dict(connectors=len(conns), ics=len(ics), crystals=len(crystals),
+                        caps=len(caps), others=len(others)),
+            board_size=new_size,
+            note=("布局完成：连接器沿底边、IC 居中、去耦电容贴电源脚；"
+                  "走线/过孔已清空，请重跑 pcb_autoroute，再跑 pcb_run_drc 复核"
+                  if clear_tracks else "布局完成（保留走线：大概率已悬空，建议重布）"),
+        )
+
     def check_connectivity(self, items: Optional[List[Dict[str, Any]]] = None) -> List[Dict[str, Any]]:
         items = items or self.copper_items()
         nets = self.nets()
@@ -1405,6 +2021,74 @@ class Board:
                             message=(f"网络 {net} 已连通（{len(members)} 个铜对象）" if groups == 1
                                      else f"网络 {net} 有 {groups} 个分离的铜块，尚未连通")))
         return out
+
+    # ---------------- 一次性只读体检（对标 dsh-eda-mcp eda_design_audit） ----------------
+    def audit(self, currents: Optional[Dict[str, float]] = None,
+              parallel_mm: float = 15.0) -> Dict[str, Any]:
+        """综合体检：DRC + DFM + 布局 + 布线 + EMC + 连通性，一次给全。
+
+        返回 sections（各项明细）+ checklist（下单前待办）+ summary。只读，不改板子。
+        """
+        drc = self.drc()
+        dfm = self.dfm_report()
+        layout = self.layout_audit()
+        routing = self.route_audit()
+        emc = self.emc_check(currents, parallel_mm=parallel_mm)
+        unrouted = [c["net"] for c in drc["connectivity"] if not c["connected"]]
+        no_net_pads = [f"{c.ref}.{p.number}" for c in self.components.values()
+                       for p in c.pads if not p.net]
+
+        checklist = []
+        if drc["error_count"]:
+            checklist.append(f"先修 DRC 的 {drc['error_count']} 个错误（pcb_run_drc 看清单）")
+        if unrouted:
+            checklist.append(f"连通未布完的网络：{('、'.join(unrouted[:6]))}"
+                             + ("…" if len(unrouted) > 6 else "") + "（pcb_autoroute）")
+        if no_net_pads:
+            checklist.append(f"{len(no_net_pads)} 个焊盘没挂网络：{('、'.join(no_net_pads[:5]))}"
+                             + ("…" if len(no_net_pads) > 5 else ""))
+        if not dfm["pass_factory"]:
+            checklist.append("DFM 未达工厂工艺下限（pcb_dfm_report 看哪项超标）")
+        if not routing["ok"]:
+            checklist.append("布线体检有硬伤（异网走线交叉短路），先改道")
+        if not layout["ok"]:
+            checklist.append("布局体检有元件重叠")
+        if emc["violations"]:
+            checklist.append("EMC 违规：载流线宽/串扰（pcb_emc_check 看明细）")
+        if not self.pours and len(self.nets()) > 4:
+            checklist.append("建议给 GND 铺铜（pcb_add_pour）后重跑 DRC")
+        if not self.teardrops and self.vias:
+            checklist.append("建议加泪滴（pcb_add_teardrops）提高可靠性")
+        if not checklist:
+            checklist.append("全部通过：可走 pcb_fab_export 出制造包")
+
+        n_err = drc["error_count"] + len(layout["errors"]) + len(routing["errors"]) + len(emc["violations"])
+        n_warn = drc["warning_count"] + len(layout["warnings"]) + len(routing["warnings"]) \
+            + len(emc["warnings"]) + (0 if dfm["pass_factory"] else 1)
+        return dict(
+            ok=n_err == 0 and not unrouted,
+            sections=dict(drc=dict(ok=drc["ok"], errors=drc["errors"], warnings=drc["warnings"],
+                                   summary=drc["summary"]),
+                          dfm=dict(pass_factory=dfm["pass_factory"], issues=dfm["issues"],
+                                   summary=dfm["drc_summary"]),
+                          layout=dict(ok=layout["ok"], errors=layout["errors"],
+                                      warnings=layout["warnings"], infos=layout["infos"],
+                                      summary=layout["summary"]),
+                          routing=dict(ok=routing["ok"], errors=routing["errors"],
+                                       warnings=routing["warnings"], infos=routing["infos"],
+                                       summary=routing["summary"]),
+                          emc=dict(ok=emc["ok"], violations=emc["violations"],
+                                   warnings=emc["warnings"], infos=emc["infos"],
+                                   summary=emc["summary"])),
+            unrouted=unrouted,
+            no_net_pads=no_net_pads[:20],
+            checklist=checklist,
+            error_count=n_err,
+            warning_count=n_warn,
+            summary=(f"体检通过：{n_warn} 条提示，{'、'.join(checklist[:2])}"
+                     if n_err == 0 and not unrouted else
+                     f"体检发现 {n_err} 个错误 / {len(unrouted)} 个未连通网络，按 checklist 逐项修复"),
+        )
 
     # ---------------- 自动布线 ----------------
     def _escape_point(self, pad: Pad) -> Tuple[float, float]:
@@ -2544,5 +3228,91 @@ def export_all(board: Board, outdir: str) -> Dict[str, str]:
         f.write(render_html(board, 12))
     written["html"] = p
     return written
+
+
+# --------------------------------------------------------------------------
+# 制板导出闸门 + 打包（对标 dsh-kicad export_fab / dsh-ecad 交付自检）
+# --------------------------------------------------------------------------
+def fab_gate(board: Board, parity: Optional[Dict[str, Any]] = None) -> Dict[str, Any]:
+    """制板导出闸门：DRC 有错、网络未连通、DFM 超下限、一致性问题时拒绝导出。
+
+    parity 是项目一致性对比（projmod.compare）的结果；有 Blocker 就返回 ok=False。
+    「由工具判定，不由模型自判」——闸门结论以几何/连通性计算为准。
+    """
+    drc = board.drc()
+    dfm = board.dfm_report()
+    blockers: List[Dict[str, Any]] = []
+    warnings: List[Dict[str, Any]] = []
+    for e in drc["errors"]:
+        blockers.append(dict(kind="drc", ref=e.get("ref", ""), message=e["message"]))
+    unrouted = [c for c in drc["connectivity"] if not c["connected"]]
+    for c in unrouted:
+        blockers.append(dict(kind="unrouted", ref=c["net"], message=c["message"]))
+    for f in dfm["issues"]:
+        blockers.append(dict(kind="dfm", ref=f["item"],
+                             message=f"{f['item']} 实际 {f['actual']}mm < 工艺要求 {f['limit']}mm"))
+    no_net = [f"{c.ref}.{p.number}" for c in board.components.values() for p in c.pads if not p.net]
+    if no_net:
+        warnings.append(dict(kind="no_net", message=f"{len(no_net)} 个焊盘没挂网络："
+                             + "、".join(no_net[:8]) + ("…" if len(no_net) > 8 else "")))
+    if parity is not None and not parity.get("ok", True):
+        blockers.append(dict(kind="parity", message="原理图与 PCB 一致性对比未通过（项目模式请先跑 pcb_project_compare）"))
+    return dict(ok=not blockers, blockers=blockers, warnings=warnings,
+                unrouted=[c["net"] for c in unrouted],
+                drc_summary=drc["summary"], dfm_pass=dfm["pass_factory"],
+                summary=(f"闸门通过（{len(warnings)} 条提示）" if not blockers
+                         else f"闸门拦截：{len(blockers)} 项不合格（DRC {len(drc['errors'])} 错误 / "
+                              f"{len(unrouted)} 网络未连通 / DFM {'未过' if not dfm['pass_factory'] else '通过'}）"))
+
+
+def export_fab(board: Board, outdir: str, force: bool = False,
+               preset: Optional[str] = None,
+               parity: Optional[Dict[str, Any]] = None) -> Dict[str, Any]:
+    """导出可交付的制造包：先过闸门，再导出全套文件，写 manifest（含 sha256），打 zip。
+
+    preset 可选工艺档位（jlc_standard / jlc_tight / jlc_2oz / prototype），导出前自动套用。
+    force=True 跳过闸门（结果和 manifest 会注明 forced=True）。
+    """
+    if preset:
+        board.apply_profile(preset)
+    gate = fab_gate(board, parity=parity)
+    if not gate["ok"] and not force:
+        return dict(ok=False, gated=True, gate=gate,
+                    error=("制板闸门拦截（不写任何文件）：" + "；".join(
+                        b["message"][:60] for b in gate["blockers"][:4])
+                        + f" 等 {len(gate['blockers'])} 项。修复后重试，或 force=true 强制导出"))
+    files = export_all(board, outdir)
+    manifest = dict(
+        board=board.name,
+        process=board.process,
+        size_mm=[board.width, board.height],
+        layers=2,
+        stats=board.stats(),
+        gate=gate,
+        forced=bool(force),
+        created=datetime.now().isoformat(timespec="seconds"),
+        files={},
+    )
+    for key, path in sorted(files.items()):
+        h = hashlib.sha256()
+        with open(path, "rb") as f:
+            for chunk in iter(lambda: f.read(65536), b""):
+                h.update(chunk)
+        manifest["files"][os.path.basename(path)] = dict(
+            role=key, sha256=h.hexdigest(),
+            bytes=os.path.getsize(path))
+    mpath = os.path.join(outdir, "manifest.json")
+    with open(mpath, "w", encoding="utf-8") as f:
+        json.dump(manifest, f, ensure_ascii=False, indent=2)
+    zpath = os.path.join(outdir, f"{board.name}-fab.zip")
+    with zipfile.ZipFile(zpath, "w", zipfile.ZIP_DEFLATED) as z:
+        for fn in sorted(os.listdir(outdir)):
+            if fn.endswith(".zip"):
+                continue
+            z.write(os.path.join(outdir, fn), arcname=fn)
+    return dict(ok=True, gated=False, out_dir=outdir, zip=zpath, manifest=manifest,
+                file_count=len(manifest["files"]) + 1,
+                message=("已导出制造包：" + zpath + (f"（{len(manifest['files'])} 个文件，manifest 含 sha256）"))
+                + ("【注意：闸门未通过，force 导出，不可直接下单】" if force else ""))
 
 

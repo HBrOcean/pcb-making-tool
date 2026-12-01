@@ -15,7 +15,7 @@
     (44 "Edge.Cuts" user)
   )
   (setup (pad_to_mask_clearance 0))
-  (title_block (title "demo_esp32_board") (date "2026-11-30") (rev "1.0") (company "PCBMakingTool"))
+  (title_block (title "demo_esp32_board") (date "2026-12-01") (rev "1.0") (company "PCBMakingTool"))
   (net 0 "")
   (net 1 "3V3")
   (net 2 "GND")
