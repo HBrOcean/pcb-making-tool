@@ -24,7 +24,7 @@ import re
 from datetime import datetime
 from typing import Any, Dict, Iterable, List, Optional, Sequence, Tuple
 
-SCHEMATIC_VERSION = "2.1.0"
+SCHEMATIC_VERSION = "2.2.0"
 GRID = 1.27
 TOL = 0.05
 
@@ -792,6 +792,10 @@ class Schematic:
                     summary=(f"ERC 通过（{len(warnings)} 条提示，{len(nets)} 个网络）" if not errors
                              else f"ERC 发现 {len(errors)} 个错误、{len(warnings)} 条提示"))
 
+    def check_design(self, checks: List[Dict[str, Any]]) -> Dict[str, Any]:
+        """设计断言检查（见模块级 check_design 的详细说明）。"""
+        return check_design(self, checks)
+
     # ---------------- 序列化 ----------------
     def to_dict(self) -> Dict[str, Any]:
         return dict(name=self.name, version=SCHEMATIC_VERSION, sheets=self.sheets,
@@ -887,6 +891,235 @@ def to_spice(sch: Schematic) -> str:
             L.append(f"{ref} {' '.join(nodes)} {value or '1'}")
     L.append(".end")
     return "\n".join(L) + "\n"
+
+
+# --------------------------------------------------------------------------
+# 设计断言检查（对标 dsh-kicad check_design：需求写成数值断言，由工具判定）
+# --------------------------------------------------------------------------
+_VALUE_MULT = {"p": 1e-12, "n": 1e-9, "u": 1e-6, "µ": 1e-6, "μ": 1e-6,
+               "m": 1e-3, "k": 1e3, "K": 1e3, "M": 1e6, "G": 1e9,
+               "meg": 1e6, "MEG": 1e6, "Meg": 1e6}
+
+
+def parse_value(text) -> Optional[float]:
+    """解析元件值里的 SI 数值：10k→10000、100nF→1e-7、4.7u→4.7e-6、4R7→4.7、2.2MΩ→2.2e6。
+
+    解析不了返回 None（对应检查记为 cannot_verify，绝不算通过）。
+    """
+    if text is None:
+        return None
+    s = str(text).strip()
+    if not s:
+        return None
+    m = re.fullmatch(r"(\d+)R(\d+)", s)  # 4R7 → 4.7
+    if m:
+        try:
+            return float(f"{m.group(1)}.{m.group(2)}")
+        except ValueError:
+            return None
+    m = re.fullmatch(r"([0-9]*\.?[0-9]+)\s*([pnuµμmkKMG]|meg|MEG|Meg)?\s*[A-Za-zΩµμ]*", s)
+    if not m:
+        return None
+    try:
+        num = float(m.group(1))
+    except ValueError:
+        return None
+    mult = _VALUE_MULT.get(m.group(2) or "", 1.0)
+    return num * mult
+
+
+def _norm_expect(v, kind_hint: str = "") -> Optional[float]:
+    """断言里的 min/max 支持数值或 SI 字符串（"10k" / "100n"）。"""
+    if v is None:
+        return None
+    if isinstance(v, (int, float)):
+        return float(v)
+    return parse_value(v)
+
+
+def check_design(sch: "Schematic", checks: List[Dict[str, Any]]) -> Dict[str, Any]:
+    """原理图设计断言检查。每条检查是一个 dict，支持 4 类：
+
+    - ``{"kind":"led_current","led":"D1","min":0.002,"max":0.02,"rail":"VCC","rail_voltage":3.3,"vf":2.0}``
+      LED 电流 = (导轨电压 − Vf) / 串联电阻（电阻接到 rail 网，或接到含 GND 的网做低边限流）
+    - ``{"kind":"resistance","between":["SDA","VCC"],"min":1000,"max":100000}``
+      两网络之间直连电阻的阻值范围（上拉/下拉/串联限流；多个并联取等效值）
+    - ``{"kind":"capacitance","between":["3V3","GND"],"min":1e-6,"max":1e-3}``
+      两网络之间所有电容之和（去耦容量；没有电容则实测 0，属于可判定的失败）
+    - ``{"kind":"same_net","includes":["U1.8","C1.1"],"net":"VCC"}``
+      指定引脚必须共网（可选再校验网络名）
+
+    min/max 支持数值或 SI 字符串（"10k"、"100n"）。
+    **无法验证 ≠ 通过**：依据不足的检查返回 cannot_verify，整体 ok=False —— 与 dsh-kicad 同一哲学。
+    """
+    results: List[Dict[str, Any]] = []
+    nets = sch.nets_detail()
+    pin2net: Dict[Tuple[str, str], str] = {}
+    for n in nets:
+        for m in n["members"]:
+            pin2net[(m["ref"], m["pin"])] = n["name"]
+    net_names = {n["name"] for n in nets}
+    comps = {c["ref"]: c for sh in sch.sheets for c in sh["components"]}
+    ref_pins = sch.netlist_by_ref()  # {ref: {pin: net}}
+
+    def pins_of(ref: str) -> Dict[str, str]:
+        return ref_pins.get(ref, {})
+
+    def _resistor_nets(r: str) -> Optional[set]:
+        vals = set(pins_of(r).values())
+        return vals if len(vals) == 2 else None
+
+    for i, ch in enumerate(checks):
+        cid = str(ch.get("id") or f"chk{i + 1}")
+        kind = str(ch.get("kind") or "")
+        base = dict(id=cid, kind=kind)
+
+        def cv(status, actual=None, expect=None, message=""):
+            base.update(status=status, actual=actual, expect=expect, message=message)
+            results.append(base)
+
+        if kind == "led_current":
+            led = str(ch.get("led") or "")
+            rail = str(ch.get("rail") or "")
+            rail_v = ch.get("rail_voltage")
+            vf = ch.get("vf", 2.0)
+            if led not in comps:
+                cv("cannot_verify", message=f"原理图里没有位号 {led}")
+                continue
+            if rail_v is None or rail not in net_names:
+                cv("cannot_verify", message="需要给出 rail（电源网络名）与 rail_voltage（该网络电压），才能数值判定")
+                continue
+            lpins = pins_of(led)
+            lnets = set(lpins.values())
+            if len(lnets) != 2:
+                cv("cannot_verify", message=f"{led} 的引脚没有全部连上（当前 {len(lnets)} 个网络）")
+                continue
+            r_val = None
+            r_ref = None
+            for ref in comps:
+                if not ref.upper().startswith("R"):
+                    continue
+                vs = _resistor_nets(ref)
+                if not vs:
+                    continue
+                other = vs - lnets
+                if len(other) == 1:
+                    o = next(iter(other))
+                    if o == rail or "GND" in o.upper():
+                        v = parse_value(comps[ref].get("value"))
+                        if v and v > 0:
+                            r_val, r_ref = v, ref
+                            break
+            if r_val is None:
+                cv("cannot_verify",
+                   message=f"没有找到 {led} 的串联电阻（一只脚在 LED 网络、另一只脚在 {rail} 或 GND 类网络）")
+                continue
+            cur = (float(rail_v) - float(vf)) / r_val
+            lo, hi = _norm_expect(ch.get("min")), _norm_expect(ch.get("max"))
+            ok = (lo is None or cur >= lo) and (hi is None or cur <= hi)
+            cv("pass" if ok else "fail",
+               actual=round(cur * 1000, 2), expect=f"{lo or 0}~{hi or '∞'} A",
+               message=f"{led} 电流 ≈ ({rail_v:g}−{vf:g})V / {r_ref}={r_val:g}Ω = {cur * 1000:.1f} mA"
+                       + ("" if ok else "，超出断言范围"))
+
+        elif kind == "resistance":
+            between = ch.get("between") or []
+            if len(between) != 2:
+                cv("cannot_verify", message="resistance 断言需要 between: [网络A, 网络B]")
+                continue
+            a, b = str(between[0]), str(between[1])
+            vals = []
+            for ref in comps:
+                if not ref.upper().startswith("R"):
+                    continue
+                vs = _resistor_nets(ref)
+                if vs and set(map(str, between)) == vs:
+                    v = parse_value(comps[ref].get("value"))
+                    if v:
+                        vals.append((ref, v))
+            if not vals:
+                cv("cannot_verify", message=f"{a} 与 {b} 之间没有直连电阻，无法判定")
+                continue
+            if len(vals) == 1:
+                eq = vals[0][1]
+                detail = f"{vals[0][0]}={vals[0][1]:g}Ω"
+            else:  # 并联等效
+                eq = 1.0 / sum(1.0 / v for _, v in vals)
+                detail = " ∥ ".join(f"{r}={v:g}Ω" for r, v in vals)
+            lo, hi = _norm_expect(ch.get("min")), _norm_expect(ch.get("max"))
+            ok = (lo is None or eq >= lo) and (hi is None or eq <= hi)
+            cv("pass" if ok else "fail",
+               actual=round(eq, 2), expect=f"{lo or 0}~{hi or '∞'} Ω",
+               message=f"{a}↔{b} 等效电阻 {detail} = {eq:g}Ω" + ("" if ok else "，超出断言范围"))
+
+        elif kind == "capacitance":
+            between = ch.get("between") or []
+            if len(between) != 2:
+                cv("cannot_verify", message="capacitance 断言需要 between: [网络A, 网络B]")
+                continue
+            a, b = str(between[0]), str(between[1])
+            total, parts = 0.0, []
+            for ref in comps:
+                if not ref.upper().startswith("C"):
+                    continue
+                vs = _resistor_nets(ref)
+                if vs and set(map(str, between)) == vs:
+                    v = parse_value(comps[ref].get("value"))
+                    if v:
+                        total += v
+                        parts.append(f"{ref}={v:g}F")
+            lo, hi = _norm_expect(ch.get("min")), _norm_expect(ch.get("max"))
+            ok = (lo is None or total >= lo) and (hi is None or total <= hi)
+            cv("pass" if ok else "fail",
+               actual=total, expect=f"{lo or 0}~{hi or '∞'} F",
+               message=f"{a}↔{b} 电容合计 {' + '.join(parts) if parts else '0（没有电容）'} = {total:g}F"
+                       + ("" if ok else "，超出断言范围"))
+
+        elif kind == "same_net":
+            includes = [str(x) for x in (ch.get("includes") or [])]
+            want_net = ch.get("net")
+            if not includes:
+                cv("cannot_verify", message="same_net 断言需要 includes: [\"位号.引脚\", ...]")
+                continue
+            got = []
+            for item in includes:
+                if "." not in item:
+                    got = None
+                    break
+                r, p = item.split(".", 1)
+                n = pin2net.get((r, p))
+                if n is None:
+                    got = None
+                    break
+                got.append(n)
+            if got is None:
+                cv("cannot_verify", message=f"引脚 {item} 不在网表里（位号或引脚号不对）")
+                continue
+            uniq = set(got)
+            if len(uniq) != 1:
+                cv("fail", actual=sorted(uniq), expect="同一网络",
+                   message=f"{', '.join(includes)} 没有共网：{' / '.join(sorted(uniq))}")
+                continue
+            actual = next(iter(uniq))
+            if want_net and actual != str(want_net):
+                cv("fail", actual=actual, expect=str(want_net),
+                   message=f"这些引脚共网于 {actual}，断言要求 {want_net}")
+                continue
+            cv("pass", actual=actual, message=f"{', '.join(includes)} 共网于 {actual}")
+
+        else:
+            cv("cannot_verify", message=f"未知断言类型 {kind!r}（支持 led_current / resistance / capacitance / same_net）")
+
+    n_pass = sum(1 for r in results if r["status"] == "pass")
+    n_fail = sum(1 for r in results if r["status"] == "fail")
+    n_cv = sum(1 for r in results if r["status"] == "cannot_verify")
+    return dict(ok=n_fail == 0 and n_cv == 0 and bool(results),
+                pass_count=n_pass, fail_count=n_fail, cannot_verify_count=n_cv,
+                results=results,
+                summary=(f"设计断言 {n_pass}/{len(results)} 全部通过"
+                         if n_fail == 0 and n_cv == 0 and results else
+                         f"设计断言：通过 {n_pass}，失败 {n_fail}，无法验证 {n_cv}"
+                         + ("（无法验证不算通过，请补全依据）" if n_cv else "")))
 
 
 # --------------------------------------------------------------------------

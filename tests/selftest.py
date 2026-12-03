@@ -247,6 +247,111 @@ def main() -> int:
     print(f"[17] 工具层调度：{len(toolapi.TOOLS)} 个工具注册，"
           f"铺铜/泪滴/DRC/坐标/变更清单/重编号 冒烟全部 OK")
 
+    # 18. v2.2：自动布局 / 体检 / EMC / 设计断言 / 制板闸门（对标 dsh-kicad、dsh-ecad、dsh-eda-mcp）
+    import shutil
+    import schematic as _sch2
+
+    bp = make_demo_board()
+    bp.auto_place()
+    jp = bp.components["J1"]
+    j_gap = bp.height - max(p.y + p.h / 2 for p in jp.pads)
+    assert j_gap <= 8.0, f"自动布局后连接器没贴底边：gap={j_gap:.2f}mm"
+    la = bp.layout_audit()
+    assert la["ok"], f"自动布局不应有元件重叠：{[e['message'] for e in la['errors']]}"
+    assert not [w for w in la["warnings"] if w["type"] == "decap_distance"], \
+        "去耦电容应贴上 IC 的电源焊盘"
+    bp.autoroute()
+    ra = bp.route_audit()
+    assert ra["ok"], f"布线体检不应报异网短路：{[e['message'] for e in ra['errors']]}"
+
+    emc = bp.emc_check(currents={"3V3": 2.0})
+    assert any(v["type"] == "current_width" for v in emc["violations"]), \
+        "2A 走 0.25mm 线应报载流线宽违规（IPC-2221）"
+    sw = bp.set_net_widths(0.9, ["3V3"])
+    assert sw["changed"] > 0, "按网络批量改线宽没有生效"
+    emc2 = bp.emc_check(currents={"3V3": 2.0})
+    assert not any(v["type"] == "current_width" for v in emc2["violations"]), \
+        "加宽到 0.9mm 后 2A 应通过载流校核"
+    print(f"\n[18] 自动布局：连接器距底边 {j_gap:.1f}mm、去耦贴脚、无重叠；"
+          f"布线体检通过；EMC 2A 违规检出→加宽 0.9mm 后消除（改 {sw['changed']} 段）")
+
+    bp2 = make_demo_board()
+    bp2.autoroute()
+    au = bp2.audit(currents={"3V3": 0.5})
+    assert au["ok"], f"干净板的综合体检应全绿：{au['summary']} / unrouted={au['unrouted']}"
+    assert au["checklist"] and any("pcb_add_pour" in c for c in au["checklist"]), \
+        f"体检应给出下单前 checklist（铺铜/泪滴建议）：{au['checklist']}"
+    print(f"     综合体检：{au['summary']}")
+
+    # 异网走线交叉必须报短路；未布通的板必须被制板闸门拦截
+    bs = core.Board(40, 40, "short_demo")
+    bs.place("R_0805", "R1", 10, 10, netmap={"1": "A", "2": "B"})
+    bs.place("R_0805", "R2", 30, 30, netmap={"1": "C", "2": "D"})
+    bs.add_track(5, 5, 35, 35, net="A")
+    bs.add_track(35, 5, 5, 35, net="C")
+    ras = bs.route_audit()
+    assert any(e["type"] == "track_short" for e in ras["errors"]), "异网走线交叉应报短路"
+
+    bg = core.Board(30, 30, "gate_demo")
+    bg.place("R_0805", "R1", 8, 8, netmap={"1": "VCC", "2": "GND"})
+    bg.place("R_0805", "R2", 20, 20, netmap={"1": "GND", "2": "OUT"})
+    gate = core.fab_gate(bg)
+    assert not gate["ok"] and any(k["kind"] == "unrouted" for k in gate["blockers"]), \
+        "网络未布通应被制板闸门拦截"
+    fab_dir = os.path.join(outdir, "_fab_test")
+    fr = core.export_fab(bg, fab_dir)
+    assert fr["ok"] is False, "闸门未过时不应导出任何文件"
+    fr2 = core.export_fab(bg, fab_dir, force=True)
+    assert fr2["ok"] and os.path.exists(fr2["zip"]) and fr2["manifest"]["forced"], \
+        "force 导出应有 manifest + zip"
+    assert all("sha256" in f for f in fr2["manifest"]["files"].values()), "manifest 应含 sha256"
+    shutil.rmtree(fab_dir, ignore_errors=True)
+    print(f"     交叉短路检出：{ras['errors'][0]['message'][:30]}…；"
+          f"制板闸门：未布通拦截 ✓，force 导出 {fr2['file_count']} 个文件（manifest 含 sha256）")
+
+    # 设计断言（对标 dsh-kicad check_design）：无法验证 ≠ 通过
+    assert abs(_sch2.parse_value("100nF") - 1e-7) < 1e-15
+    assert abs(_sch2.parse_value("4R7") - 4.7) < 1e-9
+    assert _sch2.parse_value("abc") is None
+    toolapi.dispatch("pcb_project_new", {"project_id": "p_design", "width_mm": 40, "height_mm": 30})
+    ps = toolapi.get_project("p_design")
+    s = ps.schematic
+    s.add_power("VCC", 60, 30)
+    s.add_component("R", "R1", 60, 45, value="1k", footprint="R_0805")
+    s.add_component("LED", "D1", 60, 65, value="RED", footprint="LED_0805")
+    s.add_component("C", "C1", 80, 55, value="100nF", footprint="R_0805")
+    s.add_power("GND", 60, 80)
+    for a, b in [((60, 30), (60, 40)), ((60, 50), (60, 60)), ((60, 70), (60, 80))]:
+        s.add_wire(a[0], a[1], b[0], b[1])
+    c1p1 = s.pin_world(s.find_component("C1")[0],
+                       [p for p in schmod.SYMBOLS["C"]["pins"] if p[0] == "1"][0])
+    c1p2 = s.pin_world(s.find_component("C1")[0],
+                       [p for p in schmod.SYMBOLS["C"]["pins"] if p[0] == "2"][0])
+    s.add_wire(*c1p1, 60, 30)   # C1.1 -> VCC
+    s.add_wire(*c1p2, 60, 80)   # C1.2 -> GND
+    toolapi.save_project("p_design", ps)
+    r = toolapi.dispatch("pcb_check_design", {"project_id": "p_design", "checks": [
+        {"kind": "led_current", "led": "D1", "min": 0.002, "max": 0.02,
+         "rail": "VCC", "rail_voltage": 5.0},
+        {"kind": "capacitance", "between": ["VCC", "GND"], "min": "10n", "max": "1u"},
+        {"kind": "same_net", "includes": ["R1.2", "D1.1"]},
+    ], "save_spec": True})
+    assert r.get("ok") and all(x["status"] == "pass" for x in r["results"]), \
+        f"设计断言应全过：{[x['status'] for x in r['results']]}"
+    # 改成 100R：LED 电流 30mA 超上限；空参重跑保存的断言必须检出
+    ps.schematic.find_component("R1")[0]["value"] = "100"
+    toolapi.save_project("p_design", ps)
+    r2 = toolapi.dispatch("pcb_check_design", {"project_id": "p_design"})
+    assert r2.get("used_saved") and r2["results"][0]["status"] == "fail", \
+        "重跑保存的断言应检出 LED 电流超标"
+    r3 = toolapi.dispatch("pcb_check_design", {"project_id": "p_design", "checks": [
+        {"kind": "led_current", "led": "D9", "min": 0.001, "max": 0.02,
+         "rail": "VCC", "rail_voltage": 5.0}]})
+    assert r3["results"][0]["status"] == "cannot_verify" and r3["ok"] is False, \
+        "无法验证不算通过"
+    print(f"     设计断言：1k→pass({r['results'][0]['actual']}mA)；100R→fail({r2['results'][0]['actual']}mA)；"
+          f"缺依据→cannot_verify 不算通过")
+
     print("\n" + "=" * 62)
     print("全部自测通过 ✓")
     print("=" * 62)

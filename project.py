@@ -24,7 +24,7 @@ from core import Board, PCBError
 from schematic import Schematic, SchError
 
 
-PROJECT_VERSION = "2.1.0"
+PROJECT_VERSION = "2.2.0"
 
 
 class Project:
@@ -34,6 +34,8 @@ class Project:
         self.board = Board(80.0, 60.0, name + "_pcb")
         # ref -> {符号引脚号: 封装焊盘号 或 [焊盘号...]}
         self.pin_maps: Dict[str, Dict[str, Any]] = {}
+        # 设计断言（pcb_check_design 保存的需求，前向标注后可重跑）
+        self.checks: List[Dict[str, Any]] = []
         self.meta: Dict[str, Any] = {}
 
     # ---------------- 存取 ----------------
@@ -41,7 +43,7 @@ class Project:
         return dict(name=self.name, version=PROJECT_VERSION,
                     schematic=self.schematic.to_dict(),
                     board=self.board.to_dict(),
-                    pin_maps=self.pin_maps, meta=self.meta)
+                    pin_maps=self.pin_maps, checks=self.checks, meta=self.meta)
 
     @classmethod
     def from_dict(cls, data: Dict[str, Any]) -> "Project":
@@ -49,6 +51,7 @@ class Project:
         p.schematic = Schematic.from_dict(data.get("schematic", {}))
         p.board = Board.from_dict(data.get("board", {}))
         p.pin_maps = data.get("pin_maps", {})
+        p.checks = data.get("checks", []) or []
         p.meta = data.get("meta", {})
         return p
 

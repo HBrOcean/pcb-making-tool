@@ -1,6 +1,6 @@
 {
   "name": "pcb-making-tool",
-  "version": "2.1.0",
+  "version": "2.2.0",
   "description": "商业级可编辑 PCB 设计工具：原理图 + 网表联动 + 双层布线 + 嘉立创工艺 DRC/DFM，四种形态（Web/MCP/OpenAPI/CLI）",
   "keywords": [
     "pcb",
