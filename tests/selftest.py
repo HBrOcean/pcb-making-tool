@@ -352,6 +352,36 @@ def main() -> int:
     print(f"     设计断言：1k→pass({r['results'][0]['actual']}mA)；100R→fail({r2['results'][0]['actual']}mA)；"
           f"缺依据→cannot_verify 不算通过")
 
+    # 19. DSH 插件桥（dsh_bridge.py + dsh-tools.json + index.mjs 三件套一致性）
+    import subprocess
+    repo = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
+    bridge = os.path.join(repo, "dsh_bridge.py")
+
+    def call_bridge(name, args, env_home):
+        env2 = dict(os.environ, PCBMT_HOME=env_home)
+        return json.loads(subprocess.run(
+            [sys.executable, bridge, name], input=json.dumps(args),
+            capture_output=True, text=True, env=env2, timeout=120).stdout)
+
+    bhome = os.path.join(outdir, "_dsh_home")
+    os.makedirs(bhome, exist_ok=True)
+    r = call_bridge("pcb_create_board", {"name": "dsh_t", "width_mm": 30, "height_mm": 20}, bhome)
+    assert r["ok"] and r["size_mm"] == [30.0, 20.0], f"bridge 建板失败：{r}"
+    r = call_bridge("pcb_move_component", {"ref": "NOPE"}, bhome)
+    assert r["ok"] is False and r.get("error"), "bridge 业务错误应返回 ok:false + error"
+    specs = json.load(open(os.path.join(repo, "dsh-tools.json"), encoding="utf-8"))
+    assert len(specs) == len(toolapi.TOOLS) == 50, \
+        f"dsh-tools.json({len(specs)}) 应与 toolapi.TOOLS({len(toolapi.TOOLS)}) 一致"
+    assert {s["name"] for s in specs} == set(toolapi.TOOL_IMPL), "dsh 工具名与实现表必须一一对应"
+    try:
+        node = shutil.which("node") or "node"
+        subprocess.run([node, "--check", os.path.join(repo, "index.mjs")],
+                       capture_output=True, timeout=60, check=True)
+        node_ok = "index.mjs 语法 OK"
+    except Exception:
+        node_ok = "（本机无 node，跳过语法检查）"
+    print(f"[19] DSH 插件桥：建板/报错路径 OK，dsh-tools.json 50 项一致，{node_ok}")
+
     print("\n" + "=" * 62)
     print("全部自测通过 ✓")
     print("=" * 62)

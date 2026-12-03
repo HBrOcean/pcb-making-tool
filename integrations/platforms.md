@@ -126,8 +126,32 @@ cpolar http 8848
 2. Schema 来源选 **导入 URL**，填 `https://你的地址/openapi.json`
 3. 保存后即可在 Agent / Workflow 里以「工具节点」调用
 
-**DSH / 其他平台**
-- 若支持「导入 OpenAPI」：填同一个 URL
+**DSH（DeepSeek Harness）原生插件（推荐）**
+
+v2.3 起本仓库根就是一个 dsh bundle（`dsh.bundle` + `cordis.patch.yml` + `index.mjs`），三种装法任选：
+
+```bash
+# ① GitHub 仓库地址（最简单；插件管理器的输入框里填完整 URL，不是 github: 前缀）
+dsh plugin --profile web add https://github.com/HBrOcean/pcb-making-tool
+
+# ② 本地目录（git clone 后）
+git clone https://github.com/HBrOcean/pcb-making-tool && cd pcb-making-tool
+dsh plugin --profile web add "$PWD"
+
+# ③ 指定版本（#tag 或 #commit）
+dsh plugin --profile web add https://github.com/HBrOcean/pcb-making-tool#v2.3.0
+```
+
+也可以在 Web UI 里：**Plugins → Add plugin**，输入同样的仓库地址或本地绝对路径。
+
+注意：
+- 输入 `github:用户/仓库` 会报「not a package name the registry accepts」——要用完整的 https URL
+- 插件起 Python 子进程跑工具，机器上要有 Python 3.9+（`PCBMT_PYTHON` 环境变量可指定解释器）
+- 数据落在 `~/.pcbmt`，跨会话持久（pcb_open_board / pcb_list_boards 可找回）
+
+**DSH OpenAPI 方式（备选）**
+- 若不想装插件：跑 `python3 http_server.py --port 8848` 后按下面的 OpenAPI 导入方式接入
+- 其他平台：若支持「导入 OpenAPI」：填同一个 URL
 - 若只支持「自定义 HTTP 工具」：按单接口方式配置，例如
   - 方法 `POST`，URL `https://你的地址/api/pcb_create_board`
   - Body（JSON）：`{"board_id":"main","width_mm":50,"height_mm":40}`

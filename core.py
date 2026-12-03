@@ -28,7 +28,7 @@ from dataclasses import dataclass, field
 from datetime import datetime
 from typing import Any, Dict, Iterable, List, Optional, Sequence, Tuple
 
-VERSION = "2.2.0"
+VERSION = "2.3.0"
 MM = 1.0
 LAYERS = ("F.Cu", "B.Cu", "F.SilkS", "B.SilkS", "Edge.Cuts")
 COPPER_LAYERS = ("F.Cu", "B.Cu")

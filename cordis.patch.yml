@@ -1,0 +1,6 @@
+# pcb-making-tool bundle：注册 50 个 pcb_* 工具（原理图/PCB 一体设计，
+# DRC/DFM/EMC/断言/制板闸门 全部由 Python 内核几何计算判定）。
+# 对所有 agent preset 全局可见。
+- insert:
+    - id: pcb-tools
+      name: 'pcb-making-tool'

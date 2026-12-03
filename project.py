@@ -24,7 +24,7 @@ from core import Board, PCBError
 from schematic import Schematic, SchError
 
 
-PROJECT_VERSION = "2.2.0"
+PROJECT_VERSION = "2.3.0"
 
 
 class Project:

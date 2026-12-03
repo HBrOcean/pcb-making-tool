@@ -24,7 +24,7 @@ import re
 from datetime import datetime
 from typing import Any, Dict, Iterable, List, Optional, Sequence, Tuple
 
-SCHEMATIC_VERSION = "2.2.0"
+SCHEMATIC_VERSION = "2.3.0"
 GRID = 1.27
 TOL = 0.05
 

@@ -1,0 +1,1122 @@
+[
+ {
+  "name": "pcb_create_board",
+  "description": "新建一块 PCB。设定板名、尺寸（毫米）与工艺规则。会覆盖同 ID 的板子。",
+  "required": [],
+  "properties": {
+   "board_id": {
+    "type": "string",
+    "description": "板子 ID，默认 main（同一 ID 的多次调用会累积在同一块板上）"
+   },
+   "name": {
+    "type": "string",
+    "description": "板名，如 esp32_led_board"
+   },
+   "width_mm": {
+    "type": "number",
+    "description": "板宽 mm"
+   },
+   "height_mm": {
+    "type": "number",
+    "description": "板高 mm"
+   },
+   "min_clearance": {
+    "type": "number",
+    "description": "最小铜间距 mm"
+   },
+   "min_track_width": {
+    "type": "number",
+    "description": "最小线宽 mm"
+   }
+  }
+ },
+ {
+  "name": "pcb_load_demo",
+  "description": "载入内置示例板（QFP-32 + 排针 + 电阻电容 + LED，含网络），用于快速体验或作为模板。",
+  "required": [],
+  "properties": {
+   "board_id": {
+    "type": "string",
+    "description": "板子 ID，默认 main（同一 ID 的多次调用会累积在同一块板上）"
+   }
+  }
+ },
+ {
+  "name": "pcb_list_footprints",
+  "description": "列出内置封装库（封装名、说明、外形尺寸、焊盘数）。放置元件前先查可用封装名。",
+  "required": [],
+  "properties": {}
+ },
+ {
+  "name": "pcb_place_component",
+  "description": "在板上放置一个元件。可同时指定每个焊盘的网络（nets）。",
+  "required": [
+   "footprint",
+   "ref",
+   "x_mm",
+   "y_mm"
+  ],
+  "properties": {
+   "board_id": {
+    "type": "string",
+    "description": "板子 ID，默认 main（同一 ID 的多次调用会累积在同一块板上）"
+   },
+   "footprint": {
+    "type": "string",
+    "required": true,
+    "description": "封装名，如 R_0805 / SOT-23 / SOIC-8 / DIP-8 / HDR-1x4 / QFP-32"
+   },
+   "ref": {
+    "type": "string",
+    "required": true,
+    "description": "位号，如 R1 / U1 / J1（不可重复）"
+   },
+   "x_mm": {
+    "type": "number",
+    "required": true,
+    "description": "元件中心 X（mm）"
+   },
+   "y_mm": {
+    "type": "number",
+    "required": true,
+    "description": "元件中心 Y（mm）"
+   },
+   "rotation_deg": {
+    "type": "number",
+    "description": "旋转角度（度，逆时针）"
+   },
+   "layer": {
+    "type": "string",
+    "description": "所在层",
+    "enum": [
+     "F.Cu",
+     "B.Cu"
+    ]
+   },
+   "value": {
+    "type": "string",
+    "description": "元件值/型号，如 10k、100nF、ESP32-S3"
+   },
+   "nets": {
+    "type": "object",
+    "description": "焊盘网络映射，如 {\"1\":\"3V3\",\"2\":\"GND\"}",
+    "additionalProperties": true
+   }
+  }
+ },
+ {
+  "name": "pcb_move_component",
+  "description": "移动/旋转/翻面已放置的元件（只改给出的字段）。",
+  "required": [
+   "ref"
+  ],
+  "properties": {
+   "board_id": {
+    "type": "string",
+    "description": "板子 ID，默认 main（同一 ID 的多次调用会累积在同一块板上）"
+   },
+   "ref": {
+    "type": "string",
+    "required": true,
+    "description": "位号"
+   },
+   "x_mm": {
+    "type": "number",
+    "description": "新的中心 X（mm）"
+   },
+   "y_mm": {
+    "type": "number",
+    "description": "新的中心 Y（mm）"
+   },
+   "rotation_deg": {
+    "type": "number",
+    "description": "新的角度"
+   },
+   "layer": {
+    "type": "string",
+    "description": "翻面",
+    "enum": [
+     "F.Cu",
+     "B.Cu"
+    ]
+   }
+  }
+ },
+ {
+  "name": "pcb_delete_component",
+  "description": "删除元件（按位号）。",
+  "required": [
+   "ref"
+  ],
+  "properties": {
+   "board_id": {
+    "type": "string",
+    "description": "板子 ID，默认 main（同一 ID 的多次调用会累积在同一块板上）"
+   },
+   "ref": {
+    "type": "string",
+    "required": true,
+    "description": "位号"
+   }
+  }
+ },
+ {
+  "name": "pcb_set_nets",
+  "description": "修改已有元件的焊盘网络（用于改连接关系，不动位置）。",
+  "required": [
+   "nets",
+   "ref"
+  ],
+  "properties": {
+   "board_id": {
+    "type": "string",
+    "description": "板子 ID，默认 main（同一 ID 的多次调用会累积在同一块板上）"
+   },
+   "ref": {
+    "type": "string",
+    "required": true,
+    "description": "位号"
+   },
+   "nets": {
+    "type": "object",
+    "required": true,
+    "description": "焊盘网络映射，如 {\"1\":\"GND\"}",
+    "additionalProperties": true
+   }
+  }
+ },
+ {
+  "name": "pcb_route_track",
+  "description": "手工画走线：给出一串折线点（mm），生成同网络、同层的连线。适合精确控制。",
+  "required": [
+   "points"
+  ],
+  "properties": {
+   "board_id": {
+    "type": "string",
+    "description": "板子 ID，默认 main（同一 ID 的多次调用会累积在同一块板上）"
+   },
+   "points": {
+    "type": "array",
+    "required": true,
+    "description": "折线点 [[x1,y1],[x2,y2],...]（mm）",
+    "items": {
+     "type": "array"
+    }
+   },
+   "width_mm": {
+    "type": "number",
+    "description": "线宽 mm"
+   },
+   "layer": {
+    "type": "string",
+    "description": "层",
+    "enum": [
+     "F.Cu",
+     "B.Cu"
+    ]
+   },
+   "net": {
+    "type": "string",
+    "description": "所属网络名（如 GND）"
+   }
+  }
+ },
+ {
+  "name": "pcb_add_via",
+  "description": "添加过孔（连接正反两层）。",
+  "required": [
+   "x_mm",
+   "y_mm"
+  ],
+  "properties": {
+   "board_id": {
+    "type": "string",
+    "description": "板子 ID，默认 main（同一 ID 的多次调用会累积在同一块板上）"
+   },
+   "x_mm": {
+    "type": "number",
+    "required": true,
+    "description": "X（mm）"
+   },
+   "y_mm": {
+    "type": "number",
+    "required": true,
+    "description": "Y（mm）"
+   },
+   "dia_mm": {
+    "type": "number",
+    "description": "外径 mm"
+   },
+   "drill_mm": {
+    "type": "number",
+    "description": "钻孔 mm"
+   },
+   "net": {
+    "type": "string",
+    "description": "网络名"
+   }
+  }
+ },
+ {
+  "name": "pcb_autoroute",
+  "description": "自动布线：按网络自动生成走线（双层 A* 迷宫布线，支持打孔翻层）。完成后会顺带跑 DRC。",
+  "required": [],
+  "properties": {
+   "board_id": {
+    "type": "string",
+    "description": "板子 ID，默认 main（同一 ID 的多次调用会累积在同一块板上）"
+   },
+   "nets": {
+    "type": "array",
+    "description": "只布这些网络（默认全部）",
+    "items": {
+     "type": "string"
+    }
+   },
+   "width_mm": {
+    "type": "number",
+    "description": "线宽 mm"
+   }
+  }
+ },
+ {
+  "name": "pcb_run_drc",
+  "description": "设计规则检查：线宽、铜间距、短路、板边距、网络连通性。返回错误清单与每条网络的连通情况。",
+  "required": [],
+  "properties": {
+   "board_id": {
+    "type": "string",
+    "description": "板子 ID，默认 main（同一 ID 的多次调用会累积在同一块板上）"
+   }
+  }
+ },
+ {
+  "name": "pcb_summary",
+  "description": "板子概览：尺寸、元件、焊盘、走线总长、网络列表。",
+  "required": [],
+  "properties": {
+   "board_id": {
+    "type": "string",
+    "description": "板子 ID，默认 main（同一 ID 的多次调用会累积在同一块板上）"
+   }
+  }
+ },
+ {
+  "name": "pcb_render",
+  "description": "把板子渲染成 SVG/HTML 预览图（按层着色），返回文件路径。",
+  "required": [],
+  "properties": {
+   "board_id": {
+    "type": "string",
+    "description": "板子 ID，默认 main（同一 ID 的多次调用会累积在同一块板上）"
+   },
+   "scale": {
+    "type": "number",
+    "description": "每毫米像素数"
+   },
+   "theme": {
+    "type": "string",
+    "description": "主题",
+    "enum": [
+     "dark",
+     "light"
+    ]
+   }
+  }
+ },
+ {
+  "name": "pcb_export",
+  "description": "导出制造文件：KiCad .kicad_pcb、Gerber（顶层/底层/丝印/板框）、Excellon 钻孔、BOM、网表、JSON、SVG。",
+  "required": [],
+  "properties": {
+   "board_id": {
+    "type": "string",
+    "description": "板子 ID，默认 main（同一 ID 的多次调用会累积在同一块板上）"
+   },
+   "out_dir": {
+    "type": "string",
+    "description": "输出目录（默认 ~/.pcbmt/out/<board>_export）"
+   }
+  }
+ },
+ {
+  "name": "pcb_import_kicad",
+  "description": "导入已有的 KiCad .kicad_pcb 文件（给路径或直接给文件内容），转成可编辑板。",
+  "required": [],
+  "properties": {
+   "board_id": {
+    "type": "string",
+    "description": "板子 ID，默认 main（同一 ID 的多次调用会累积在同一块板上）"
+   },
+   "path": {
+    "type": "string",
+    "description": "kicad_pcb 文件路径"
+   },
+   "content": {
+    "type": "string",
+    "description": "kicad_pcb 文件文本内容（与 path 二选一）"
+   }
+  }
+ },
+ {
+  "name": "pcb_open_board",
+  "description": "重新打开/查看已保存的板子（跨会话可用）。",
+  "required": [],
+  "properties": {
+   "board_id": {
+    "type": "string",
+    "description": "板子 ID，默认 main（同一 ID 的多次调用会累积在同一块板上）"
+   }
+  }
+ },
+ {
+  "name": "pcb_list_boards",
+  "description": "列出本机已保存的所有板子。",
+  "required": [],
+  "properties": {}
+ },
+ {
+  "name": "pcb_list_process",
+  "description": "列出内置制造工艺档位（嘉立创常规/高精/2oz/教学板）及各自的最小线宽、间距、孔径、环宽等参数。",
+  "required": [],
+  "properties": {}
+ },
+ {
+  "name": "pcb_set_process",
+  "description": "切换制造工艺档位。切换后 DRC 会按新档位重新判定，并立即返回结果。做板前建议先切到目标工厂的档位。",
+  "required": [
+   "profile"
+  ],
+  "properties": {
+   "board_id": {
+    "type": "string",
+    "description": "板子 ID，默认 main（同一 ID 的多次调用会累积在同一块板上）"
+   },
+   "profile": {
+    "type": "string",
+    "required": true,
+    "description": "工艺档位名",
+    "enum": [
+     "jlc_standard",
+     "jlc_tight",
+     "jlc_2oz",
+     "prototype"
+    ]
+   }
+  }
+ },
+ {
+  "name": "pcb_dfm_report",
+  "description": "生成 DFM 可制造性报告：把板子实际达到的最小线宽/间距/孔径/环宽/铜到板边，与工艺要求逐项对比，给出能否直接投产的结论。下单前必看。",
+  "required": [],
+  "properties": {
+   "board_id": {
+    "type": "string",
+    "description": "板子 ID，默认 main（同一 ID 的多次调用会累积在同一块板上）"
+   }
+  }
+ },
+ {
+  "name": "pcb_set_netclass",
+  "description": "设置网络类（对齐立创的「网络类」）：给电源/地等一组网络单独规定线宽与间距，布线和 DRC 都会遵循。",
+  "required": [
+   "name"
+  ],
+  "properties": {
+   "board_id": {
+    "type": "string",
+    "description": "板子 ID，默认 main（同一 ID 的多次调用会累积在同一块板上）"
+   },
+   "name": {
+    "type": "string",
+    "required": true,
+    "description": "网络类名，如 Power / GND / USB"
+   },
+   "nets": {
+    "type": "array",
+    "description": "属于该类的网络名（含前缀匹配，如 GND 会匹配 GND、AGND）",
+    "items": {
+     "type": "string"
+    }
+   },
+   "width_mm": {
+    "type": "number",
+    "description": "该类的推荐线宽 mm"
+   },
+   "clearance_mm": {
+    "type": "number",
+    "description": "该类与其他网络的最小间距 mm"
+   }
+  }
+ },
+ {
+  "name": "pcb_add_pour",
+  "description": "铺铜（对标嘉立创EDA「铺铜」）：在指定层铺一块网络铜，自动避让不同网络的铜和板框边，与网络不连通的孤岛自动移除。铺完后建议重跑 DRC。",
+  "required": [
+   "net",
+   "x0_mm",
+   "x1_mm",
+   "y0_mm",
+   "y1_mm"
+  ],
+  "properties": {
+   "board_id": {
+    "type": "string",
+    "description": "板子 ID，默认 main（同一 ID 的多次调用会累积在同一块板上）"
+   },
+   "net": {
+    "type": "string",
+    "required": true,
+    "description": "铺铜所属网络，通常 GND"
+   },
+   "layer": {
+    "type": "string",
+    "description": "铺铜层",
+    "enum": [
+     "F.Cu",
+     "B.Cu"
+    ]
+   },
+   "x0_mm": {
+    "type": "number",
+    "required": true,
+    "description": "区域左上 X"
+   },
+   "y0_mm": {
+    "type": "number",
+    "required": true,
+    "description": "区域左上 Y"
+   },
+   "x1_mm": {
+    "type": "number",
+    "required": true,
+    "description": "区域右下 X"
+   },
+   "y1_mm": {
+    "type": "number",
+    "required": true,
+    "description": "区域右下 Y"
+   },
+   "clearance": {
+    "type": "number",
+    "description": "与其他铜的避让间距 mm"
+   },
+   "min_island": {
+    "type": "number",
+    "description": "孤岛面积阈值 mm²"
+   }
+  }
+ },
+ {
+  "name": "pcb_add_teardrops",
+  "description": "加泪滴：在走线与过孔（可选含焊盘）交接处生成三角形补铜，提高蚀刻可靠性。重复调用会先清空旧泪滴再重建。",
+  "required": [],
+  "properties": {
+   "board_id": {
+    "type": "string",
+    "description": "板子 ID，默认 main（同一 ID 的多次调用会累积在同一块板上）"
+   },
+   "ratio": {
+    "type": "number",
+    "description": "泪滴长度/孔盘直径 比"
+   },
+   "include_pads": {
+    "type": "boolean",
+    "description": "是否也给焊盘加泪滴"
+   }
+  }
+ },
+ {
+  "name": "pcb_export_pick_place",
+  "description": "导出 SMT 坐标文件（嘉立创贴片格式 CSV：ID,Ref,Val,Package,Pos X,Pos Y,Rot,Side），贴片下单用。",
+  "required": [],
+  "properties": {
+   "board_id": {
+    "type": "string",
+    "description": "板子 ID，默认 main（同一 ID 的多次调用会累积在同一块板上）"
+   }
+  }
+ },
+ {
+  "name": "pcb_project_new",
+  "description": "新建一个「项目」：同时包含原理图和 PCB，两者通过网表联动。画板子的正确起点。",
+  "required": [],
+  "properties": {
+   "project_id": {
+    "type": "string",
+    "description": "项目 ID"
+   },
+   "name": {
+    "type": "string",
+    "description": "项目名"
+   },
+   "width_mm": {
+    "type": "number",
+    "description": "PCB 板宽 mm"
+   },
+   "height_mm": {
+    "type": "number",
+    "description": "PCB 板高 mm"
+   },
+   "process": {
+    "type": "string",
+    "description": "工艺档位",
+    "enum": [
+     "jlc_standard",
+     "jlc_tight",
+     "jlc_2oz",
+     "prototype"
+    ]
+   }
+  }
+ },
+ {
+  "name": "pcb_project_open",
+  "description": "打开已有项目，返回原理图/PCB/网络数量。",
+  "required": [],
+  "properties": {
+   "project_id": {
+    "type": "string",
+    "description": "项目 ID"
+   }
+  }
+ },
+ {
+  "name": "pcb_sch_list_symbols",
+  "description": "列出原理图符号库（43 种：电阻电容电感二极管三极管MOS运放逻辑门电源连接器晶振开关IC方框等）。放符号前先查名字。",
+  "required": [],
+  "properties": {}
+ },
+ {
+  "name": "pcb_sch_place",
+  "description": "在原理图上放置一个符号。必须同时给出封装（footprint），否则前向标注时无法生成 PCB 元件。",
+  "required": [
+   "ref",
+   "symbol"
+  ],
+  "properties": {
+   "project_id": {
+    "type": "string",
+    "description": "项目 ID"
+   },
+   "symbol": {
+    "type": "string",
+    "required": true,
+    "description": "符号名，如 R / C / LED / Q_NPN / OPAMP / IC_8 / CONN_4 / VCC"
+   },
+   "ref": {
+    "type": "string",
+    "required": true,
+    "description": "位号，如 R1 / U1 / J1"
+   },
+   "x_mm": {
+    "type": "number",
+    "description": "X（mm，不给则自动排布）"
+   },
+   "y_mm": {
+    "type": "number",
+    "description": "Y（mm，不给则自动排布）"
+   },
+   "value": {
+    "type": "string",
+    "description": "值/型号，如 10k / 100nF / ESP32"
+   },
+   "footprint": {
+    "type": "string",
+    "description": "PCB 封装名（须在封装库中），如 R_0805 / SOIC-8 / QFP-32"
+   },
+   "rotation_deg": {
+    "type": "number",
+    "description": "旋转角度"
+   },
+   "mirror": {
+    "type": "boolean",
+    "description": "水平镜像"
+   }
+  }
+ },
+ {
+  "name": "pcb_sch_move",
+  "description": "移动/旋转/镜像原理图里的元件（只改给出的字段）。",
+  "required": [
+   "ref"
+  ],
+  "properties": {
+   "project_id": {
+    "type": "string",
+    "description": "项目 ID"
+   },
+   "ref": {
+    "type": "string",
+    "required": true,
+    "description": "位号"
+   },
+   "x_mm": {
+    "type": "number",
+    "description": "新 X"
+   },
+   "y_mm": {
+    "type": "number",
+    "description": "新 Y"
+   },
+   "rotation_deg": {
+    "type": "number",
+    "description": "新角度"
+   },
+   "mirror": {
+    "type": "boolean",
+    "description": "是否镜像"
+   }
+  }
+ },
+ {
+  "name": "pcb_sch_delete",
+  "description": "删除原理图元件（按位号）。",
+  "required": [
+   "ref"
+  ],
+  "properties": {
+   "project_id": {
+    "type": "string",
+    "description": "项目 ID"
+   },
+   "ref": {
+    "type": "string",
+    "required": true,
+    "description": "位号"
+   }
+  }
+ },
+ {
+  "name": "pcb_sch_wire",
+  "description": "画原理图导线（折线）。端点必须与引脚坐标重合（网格 1.27mm），才能连通。",
+  "required": [
+   "points"
+  ],
+  "properties": {
+   "project_id": {
+    "type": "string",
+    "description": "项目 ID"
+   },
+   "points": {
+    "type": "array",
+    "required": true,
+    "description": "折线点 [[x1,y1],[x2,y2],...]",
+    "items": {
+     "type": "array"
+    }
+   }
+  }
+ },
+ {
+  "name": "pcb_sch_label",
+  "description": "加网络标签。global_label=true 时为全局标签（跨页同名连接）。",
+  "required": [
+   "text",
+   "x_mm",
+   "y_mm"
+  ],
+  "properties": {
+   "project_id": {
+    "type": "string",
+    "description": "项目 ID"
+   },
+   "text": {
+    "type": "string",
+    "required": true,
+    "description": "网络名，如 SDA / VOUT"
+   },
+   "x_mm": {
+    "type": "number",
+    "required": true,
+    "description": "X"
+   },
+   "y_mm": {
+    "type": "number",
+    "required": true,
+    "description": "Y"
+   },
+   "global_label": {
+    "type": "boolean",
+    "description": "是否全局标签"
+   }
+  }
+ },
+ {
+  "name": "pcb_sch_power",
+  "description": "放置电源符号（VCC/GND）。电源名即网络名，自动全局连接（跨页）。",
+  "required": [
+   "net",
+   "x_mm",
+   "y_mm"
+  ],
+  "properties": {
+   "project_id": {
+    "type": "string",
+    "description": "项目 ID"
+   },
+   "net": {
+    "type": "string",
+    "required": true,
+    "description": "电源网络名，如 VCC / 3V3 / GND / AGND"
+   },
+   "x_mm": {
+    "type": "number",
+    "required": true,
+    "description": "X"
+   },
+   "y_mm": {
+    "type": "number",
+    "required": true,
+    "description": "Y"
+   },
+   "kind": {
+    "type": "string",
+    "description": "符号形状",
+    "enum": [
+     "VCC",
+     "GND"
+    ]
+   }
+  }
+ },
+ {
+  "name": "pcb_sch_netlist",
+  "description": "从原理图生成网表（网络 → 引脚列表），同时给出 KiCad .net 文本。这是与 PCB 同步的依据。",
+  "required": [],
+  "properties": {
+   "project_id": {
+    "type": "string",
+    "description": "项目 ID"
+   },
+   "save": {
+    "type": "boolean",
+    "description": "是否把 .net 文件保存到磁盘"
+   }
+  }
+ },
+ {
+  "name": "pcb_sch_erc",
+  "description": "原理图电气规则检查：悬空引脚、单端网络、输出冲突、电源未接/电源短路、位号重复、缺封装、近似网络名。",
+  "required": [],
+  "properties": {
+   "project_id": {
+    "type": "string",
+    "description": "项目 ID"
+   }
+  }
+ },
+ {
+  "name": "pcb_sch_render",
+  "description": "把原理图渲染成 SVG（带图框、符号、导线、标签），返回文件路径。",
+  "required": [],
+  "properties": {
+   "project_id": {
+    "type": "string",
+    "description": "项目 ID"
+   },
+   "scale": {
+    "type": "number",
+    "description": "缩放"
+   },
+   "theme": {
+    "type": "string",
+    "description": "主题",
+    "enum": [
+     "dark",
+     "light"
+    ]
+   }
+  }
+ },
+ {
+  "name": "pcb_sch_import",
+  "description": "整张导入原理图（网页编辑器导出的 JSON，或外部工具生成）。导入后会立即跑 ERC。",
+  "required": [
+   "schematic"
+  ],
+  "properties": {
+   "project_id": {
+    "type": "string",
+    "description": "项目 ID"
+   },
+   "schematic": {
+    "type": "object",
+    "required": true,
+    "description": "原理图对象 {name, sheets:[...]}, 由原理图编辑器导出",
+    "additionalProperties": true
+   }
+  }
+ },
+ {
+  "name": "pcb_project_forward",
+  "description": "前向标注：原理图 → PCB。默认直接应用全部变更；dry_run=true 只返回「确认导入信息」式变更清单（每条带 id/kind/label）不落盘，再用 apply_ids 选择性应用。",
+  "required": [],
+  "properties": {
+   "project_id": {
+    "type": "string",
+    "description": "项目 ID"
+   },
+   "auto_place": {
+    "type": "boolean",
+    "description": "自动放置新元件"
+   },
+   "update_nets": {
+    "type": "boolean",
+    "description": "同时刷新已有元件的网络"
+   },
+   "dry_run": {
+    "type": "boolean",
+    "description": "只预览变更清单，不做任何修改"
+   },
+   "apply_ids": {
+    "type": "array",
+    "description": "要应用的变更 id 列表（先 dry_run 获取），如 [\"c1\",\"c3\"]",
+    "items": {
+     "type": "string"
+    }
+   }
+  }
+ },
+ {
+  "name": "pcb_sch_annotate",
+  "description": "批量重编号（对标嘉立创EDA「位号重排」）：按位置（先上后下、自左向右）重排 R/C/U/D 等位号，并同步引脚映射。",
+  "required": [],
+  "properties": {
+   "project_id": {
+    "type": "string",
+    "description": "项目 ID"
+   },
+   "start": {
+    "type": "number",
+    "description": "起始编号"
+   },
+   "families": {
+    "type": "array",
+    "description": "只重排这些前缀，如 [\"R\",\"C\"]；缺省全部",
+    "items": {
+     "type": "string"
+    }
+   }
+  }
+ },
+ {
+  "name": "pcb_project_back",
+  "description": "反向标注：PCB → 原理图。把 PCB 上改过的位号同步回原理图（renames 为 {旧: 新}）。",
+  "required": [],
+  "properties": {
+   "project_id": {
+    "type": "string",
+    "description": "项目 ID"
+   },
+   "renames": {
+    "type": "object",
+    "description": "位号改名映射，如 {\"R1\":\"R10\"}",
+    "additionalProperties": true
+   }
+  }
+ },
+ {
+  "name": "pcb_project_compare",
+  "description": "一致性对比：原理图与 PCB 的元件缺失/多余、网络不符、焊盘缺失、封装不符。交付前必跑。",
+  "required": [],
+  "properties": {
+   "project_id": {
+    "type": "string",
+    "description": "项目 ID"
+   }
+  }
+ },
+ {
+  "name": "pcb_project_stats",
+  "description": "项目总览：原理图元件/网络/ERC 结果 + PCB 元件/DRC 结果 + 两者一致性。",
+  "required": [],
+  "properties": {
+   "project_id": {
+    "type": "string",
+    "description": "项目 ID"
+   }
+  }
+ },
+ {
+  "name": "pcb_auto_place",
+  "description": "自动布局（对标 KiCad 生态 auto_place）：连接器沿板底边贴边、IC 板中央网格排布、晶振贴最近 IC、去耦电容贴其 IC 电源脚、其余小件按共用网络邻居就近，自动避让重叠。默认先清空走线/过孔（布局变了旧走线必然悬空），布完局请重跑 pcb_autoroute。",
+  "required": [],
+  "properties": {
+   "board_id": {
+    "type": "string",
+    "description": "板子 ID，默认 main（同一 ID 的多次调用会累积在同一块板上）"
+   },
+   "fit_board": {
+    "type": "boolean",
+    "description": "按元件实际占位收缩板框（取整到 0.5mm）"
+   },
+   "margin_mm": {
+    "type": "number",
+    "description": "元件距板边的留白 mm"
+   },
+   "clear_tracks": {
+    "type": "boolean",
+    "description": "布局前清空走线/过孔/泪滴"
+   }
+  }
+ },
+ {
+  "name": "pcb_audit",
+  "description": "一次性只读体检（综合 DRC+DFM+布局+布线+EMC+连通性）：返回 sections 明细、未连通网络清单和下单前 checklist。布线/铺铜/挪件之后跑一次，全绿再去导出。",
+  "required": [],
+  "properties": {
+   "board_id": {
+    "type": "string",
+    "description": "板子 ID，默认 main（同一 ID 的多次调用会累积在同一块板上）"
+   },
+   "currents": {
+    "type": "object",
+    "description": "各网络电流（A），如 {\"VCC\":0.5,\"MOTOR\":1.2}；未声明的电源网络按 0.5A 估算",
+    "additionalProperties": true
+   },
+   "parallel_mm": {
+    "type": "number",
+    "description": "串扰扫描的平行长度阈值 mm"
+   }
+  }
+ },
+ {
+  "name": "pcb_layout_audit",
+  "description": "布局体检：元件本体重叠、去耦电容离 IC 电源脚太远、连接器没贴边、晶振离 IC 太远。",
+  "required": [],
+  "properties": {
+   "board_id": {
+    "type": "string",
+    "description": "板子 ID，默认 main（同一 ID 的多次调用会累积在同一块板上）"
+   },
+   "decap_max_mm": {
+    "type": "number",
+    "description": "去耦电容到 IC 电源焊盘的距离上限 mm"
+   },
+   "edge_max_mm": {
+    "type": "number",
+    "description": "连接器到板边的距离上限 mm"
+   }
+  }
+ },
+ {
+  "name": "pcb_route_audit",
+  "description": "布线体检：异网走线交叉（=短路）、同网自交、直角/锐角折返、单网过孔数过多、连续短段碎片，并给出每网络走线总长。",
+  "required": [],
+  "properties": {
+   "board_id": {
+    "type": "string",
+    "description": "板子 ID，默认 main（同一 ID 的多次调用会累积在同一块板上）"
+   }
+  }
+ },
+ {
+  "name": "pcb_emc_check",
+  "description": "EMC 基础检查：按 IPC-2221 校核电源网络载流线宽（currents 声明各网电流，未声明按 0.5A 估算）、平行走线串扰、差分对间距提示、回流路径（铺铜）建议。",
+  "required": [],
+  "properties": {
+   "board_id": {
+    "type": "string",
+    "description": "板子 ID，默认 main（同一 ID 的多次调用会累积在同一块板上）"
+   },
+   "currents": {
+    "type": "object",
+    "description": "各网络电流（A），如 {\"VCC\":0.5,\"VBAT\":1.5}",
+    "additionalProperties": true
+   },
+   "parallel_mm": {
+    "type": "number",
+    "description": "平行长度阈值 mm（超过则报串扰风险）"
+   },
+   "xtalk_gap_mm": {
+    "type": "number",
+    "description": "平行间距阈值 mm（小于则计入串扰）"
+   }
+  }
+ },
+ {
+  "name": "pcb_set_net_widths",
+  "description": "按网络批量修改已有走线的线宽（电源/GND 一键加粗，对标 eda_pcb_set_net_track_width）。prefix_match=true 时按前缀匹配（GND 匹配 GND/DGND/AGND）。",
+  "required": [
+   "nets",
+   "width_mm"
+  ],
+  "properties": {
+   "board_id": {
+    "type": "string",
+    "description": "板子 ID，默认 main（同一 ID 的多次调用会累积在同一块板上）"
+   },
+   "width_mm": {
+    "type": "number",
+    "required": true,
+    "description": "目标线宽 mm（不得低于工艺下限）"
+   },
+   "nets": {
+    "type": "array",
+    "required": true,
+    "description": "网络名列表，如 [\"GND\",\"VCC\"]",
+    "items": {
+     "type": "string"
+    }
+   },
+   "prefix_match": {
+    "type": "boolean",
+    "description": "按前缀匹配网络名"
+   }
+  }
+ },
+ {
+  "name": "pcb_check_design",
+  "description": "原理图设计断言检查（对标 dsh-kicad check_design）：把需求写成数值断言，由网表+元件值判定，无法验证不算通过。四类断言：led_current（LED 电流）、resistance（两网间电阻范围，如上拉）、capacitance（两网间电容合计，如去耦容量）、same_net（指定引脚必须共网）。save_spec=true 时把断言存进项目，之后改动原理图可直接重跑。",
+  "required": [],
+  "properties": {
+   "project_id": {
+    "type": "string",
+    "description": "项目 ID"
+   },
+   "checks": {
+    "type": "array",
+    "description": "断言列表，如 [{\"kind\":\"led_current\",\"led\":\"D1\",\"min\":0.002,\"max\":0.02,\"rail\":\"VCC\",\"rail_voltage\":3.3}]；min/max 支持数值或 SI 字符串（\"10k\"）",
+    "items": {
+     "type": "object",
+     "additionalProperties": true
+    }
+   },
+   "save_spec": {
+    "type": "boolean",
+    "description": "把 checks 保存到项目（之后可空参重跑）"
+   }
+  }
+ },
+ {
+  "name": "pcb_fab_export",
+  "description": "导出制板交付包（带闸门，对标 dsh-kicad export_fab）：DRC 有错 / 网络未连通 / DFM 超工艺下限 / （项目模式）一致性未过 → 拒绝导出并列出原因；force=true 可强制。导出 Gerber/钻孔/BOM/坐标/网表，生成含 sha256 的 manifest.json 并打 zip。",
+  "required": [],
+  "properties": {
+   "board_id": {
+    "type": "string",
+    "description": "板子 ID，默认 main（同一 ID 的多次调用会累积在同一块板上）"
+   },
+   "out_dir": {
+    "type": "string",
+    "description": "输出目录（默认 ~/.pcbmt/out/<board>_fab）"
+   },
+   "preset": {
+    "type": "string",
+    "description": "导出前套用的工艺档位",
+    "enum": [
+     "jlc_standard",
+     "jlc_tight",
+     "jlc_2oz",
+     "prototype"
+    ]
+   },
+   "force": {
+    "type": "boolean",
+    "description": "闸门未过也强制导出（结果会注明，不可直接下单）"
+   }
+  }
+ }
+]

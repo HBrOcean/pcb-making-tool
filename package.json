@@ -1,6 +1,6 @@
 {
   "name": "pcb-making-tool",
-  "version": "2.2.0",
+  "version": "2.3.0",
   "description": "商业级可编辑 PCB 设计工具：原理图 + 网表联动 + 双层布线 + 嘉立创工艺 DRC/DFM，四种形态（Web/MCP/OpenAPI/CLI）",
   "keywords": [
     "pcb",
@@ -14,7 +14,10 @@
     "jlcpcb",
     "mcp",
     "coze",
-    "trae"
+    "trae",
+    "dsh",
+    "dsh-bundle",
+    "deepseek-harness"
   ],
   "license": "MIT",
   "author": "Oceaniat",
@@ -29,8 +32,16 @@
   "bin": {
     "pcbmt": "bin/pcbmt.js"
   },
+  "main": "./index.mjs",
+  "exports": {
+    ".": "./index.mjs"
+  },
   "files": [
     "bin/",
+    "index.mjs",
+    "cordis.patch.yml",
+    "dsh-tools.json",
+    "dsh_bridge.py",
     "core.py",
     "project.py",
     "schematic.py",
@@ -46,13 +57,22 @@
     "tests/selftest.py"
   ],
   "engines": {
-    "node": ">=14"
+    "node": ">=14",
+    "dsh": ">=0.2.1-rc.2 <0.3.0-0"
+  },
+  "dsh": {
+    "bundle": {
+      "patch": [
+        "./cordis.patch.yml"
+      ]
+    }
   },
   "scripts": {
     "test": "python3 tests/selftest.py",
     "demo": "python3 cli.py demo --out ./demo_out",
     "serve": "python3 http_server.py",
     "mcp": "python3 mcp_server.py",
+    "build:dsh": "python3 build_dsh.py",
     "sch": "echo open web/sch_editor.html"
   },
   "os": [

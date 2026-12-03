@@ -202,6 +202,7 @@ pcb_auto_place → pcb_autoroute → pcb_set_net_widths → pcb_add_pour → pcb
 | 🖱 PCB 编辑器 | 人拖拽画板 | `web/editor.html` |
 | 📐 原理图编辑器 | 人画电路 + ERC + 网表 | `web/sch_editor.html` |
 | 🤖 MCP Server | Trae / Claude / Cursor / Cline | `mcp_server.py` |
+| 🧩 DSH 原生插件 | DeepSeek Harness Web/Desktop | 仓库根即 bundle：`dsh plugin add https://github.com/HBrOcean/pcb-making-tool` |
 | 🌐 OpenAPI | Coze / Dify / DSH | `http_server.py` |
 | ⌨️ CLI | 脚本 / CI | `pcbmt`、`cli.py` |
 
