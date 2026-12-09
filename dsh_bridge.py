@@ -16,6 +16,13 @@ HERE = os.path.dirname(os.path.abspath(__file__))
 if HERE not in sys.path:
     sys.path.insert(0, HERE)
 
+# Windows 下管道默认用 cp1252/gbk，中文输出会触发 UnicodeEncodeError。
+# 本桥的读写约定一律 UTF-8（JS 侧 index.mjs 也按 UTF-8 解码）。
+if hasattr(sys.stdout, "reconfigure"):
+    sys.stdout.reconfigure(encoding="utf-8", errors="backslashreplace")
+    sys.stderr.reconfigure(encoding="utf-8", errors="backslashreplace")
+    sys.stdin.reconfigure(encoding="utf-8", errors="replace")
+
 import toolapi  # noqa: E402
 
 PCBError = getattr(toolapi, "PCBError", None) or __import__("core").PCBError

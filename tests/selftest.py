@@ -358,14 +358,23 @@ def main() -> int:
     bridge = os.path.join(repo, "dsh_bridge.py")
 
     def call_bridge(name, args, env_home):
-        env2 = dict(os.environ, PCBMT_HOME=env_home)
-        return json.loads(subprocess.run(
-            [sys.executable, bridge, name], input=json.dumps(args),
-            capture_output=True, text=True, env=env2, timeout=120).stdout)
+        # Windows 管道默认 cp1252/gbk：显式 UTF-8 环境变量 + 二进制读 + utf-8 解码，
+        # 与 index.mjs（Node 按 utf-8 解码）的行为保持一致。
+        env2 = dict(os.environ, PCBMT_HOME=env_home, PYTHONUTF8="1", PYTHONIOENCODING="utf-8")
+        proc = subprocess.run(
+            [sys.executable, bridge, name], input=json.dumps(args).encode("utf-8"),
+            capture_output=True, env=env2, timeout=120)
+        raw = proc.stdout.decode("utf-8", errors="replace")
+        try:
+            return json.loads(raw)
+        except json.JSONDecodeError:
+            raise AssertionError(
+                f"bridge {name} 输出不是 JSON：{raw[:300]!r} stderr={proc.stderr.decode('utf-8', 'replace')[:300]!r}")
 
     bhome = os.path.join(outdir, "_dsh_home")
     os.makedirs(bhome, exist_ok=True)
     r = call_bridge("pcb_create_board", {"name": "dsh_t", "width_mm": 30, "height_mm": 20}, bhome)
+    assert "__error" not in r, f"bridge 报错（多为编码问题）：{r['__error']}"
     assert r["ok"] and r["size_mm"] == [30.0, 20.0], f"bridge 建板失败：{r}"
     r = call_bridge("pcb_move_component", {"ref": "NOPE"}, bhome)
     assert r["ok"] is False and r.get("error"), "bridge 业务错误应返回 ok:false + error"

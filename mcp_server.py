@@ -109,6 +109,15 @@ def handle(msg) -> None:
 
 
 def main() -> int:
+    # Windows 下 stdio 管道默认 cp1252/gbk，中文结果会触发 UnicodeEncodeError 导致
+    # MCP 客户端看到崩溃。MCP stdio 传输约定 UTF-8，这里强制重配。
+    for stream in (sys.stdin, sys.stdout, sys.stderr):
+        if hasattr(stream, "reconfigure"):
+            try:
+                stream.reconfigure(encoding="utf-8",
+                                   errors="backslashreplace" if stream is not sys.stdin else "replace")
+            except Exception:
+                pass
     log(f"PCBMakingTool MCP server v{SERVER_VERSION} ready (stdio)")
     for line in sys.stdin:
         line = line.strip()
