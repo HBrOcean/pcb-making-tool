@@ -144,6 +144,26 @@ dsh plugin --profile web add https://github.com/HBrOcean/pcb-making-tool#v2.3.0
 
 也可以在 Web UI 里：**Plugins → Add plugin**，输入同样的仓库地址或本地绝对路径。
 
+**从插件市场安装（可搜索）**
+
+本仓库自带一个 dsh 插件索引（`market/index.json`），加一次索引源就能在市场里搜索安装：
+
+1. Web UI：**Plugins → Experimental plugins → More → Custom plugin markets**（自定义插件索引）打开
+2. **Discover（发现）→ Add index source（添加索引源）**，填：
+   `https://raw.githubusercontent.com/HBrOcean/pcb-making-tool/main/market/index.json`
+3. 搜索 `pcb`、`PCB`、`电路板`、`schematic`、`电子设计`，**Install → Enable** 即可
+
+索引的发布由仓库维护：每次发新版后更新 `market/index.json` 里的 `versions`（钉住该版本 commit），
+并用官方校验器自查（需要 Node 22+）：
+
+```bash
+npm i @deepseek-ai/dsh-plugin-market-index
+node market/validate.mjs node_modules/@deepseek-ai/dsh-plugin-market-index
+```
+
+市场条目安装的就是 bundle 本体（`git+https://github.com/HBrOcean/pcb-making-tool.git#<commit>`），
+与上面①的 URL 安装等价。
+
 注意：
 - 输入 `github:用户/仓库` 会报「not a package name the registry accepts」——要用完整的 https URL
 - 插件起 Python 子进程跑工具，机器上要有 Python 3.9+（`PCBMT_PYTHON` 环境变量可指定解释器）

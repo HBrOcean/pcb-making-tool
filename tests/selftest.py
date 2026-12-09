@@ -382,6 +382,24 @@ def main() -> int:
         node_ok = "（本机无 node，跳过语法检查）"
     print(f"[19] DSH 插件桥：建板/报错路径 OK，dsh-tools.json 50 项一致，{node_ok}")
 
+    # 20. DSH 插件市场索引（market/index.json 与包版本/工具形态一致性）
+    import re as _re
+    idx = json.load(open(os.path.join(repo, "market", "index.json"), encoding="utf-8"))
+    pkg = json.load(open(os.path.join(repo, "package.json"), encoding="utf-8"))
+    assert idx.get("format") == 1, "index.json format 必须是 1"
+    assert idx["title"].get("en"), "title 必须含 en（LocalizedText 规则）"
+    plugin = idx["plugins"][0]
+    assert plugin["name"] == pkg["name"], "索引插件名必须与 package.json name 一致"
+    ver = plugin["versions"][0]
+    assert ver["version"] == pkg["version"], \
+        f"索引版本 {ver['version']} 应与 package.json {pkg['version']} 同步（发新版要更新 index.json）"
+    assert _re.fullmatch(r"[0-9a-f]{40}", ver["source"]["commit"]), "source.commit 必须是 40 位十六进制"
+    assert ver["source"]["type"] == "git" and "github.com" in ver["source"]["url"]
+    assert ver["engines"]["dsh"].startswith(">="), "engines.dsh 必须钉住版本范围"
+    assert (os.path.join(repo, "market", "icons", "pcb-making-tool.svg"))
+    print(f"[20] DSH 插件市场索引：format 1 合法，{plugin['name']} v{ver['version']} "
+          f"commit {ver['source']['commit'][:8]}… 与包版本一致")
+
     print("\n" + "=" * 62)
     print("全部自测通过 ✓")
     print("=" * 62)

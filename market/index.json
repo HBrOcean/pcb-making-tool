@@ -1,0 +1,96 @@
+{
+  "format": 1,
+  "title": {
+    "en": "PCB Making Tool",
+    "zh": "PCB 一体设计工具"
+  },
+  "description": {
+    "en": "Zero-dependency AI electronics design for DeepSeek Harness",
+    "zh": "零依赖的 AI 电子设计插件：原理图 + PCB 一体"
+  },
+  "metadata": {
+    "categories": {
+      "eda": {
+        "title": {
+          "en": "Electronics design",
+          "zh": "电子设计"
+        }
+      }
+    },
+    "labels": {
+      "schematic": {
+        "title": {
+          "en": "Schematic",
+          "zh": "原理图"
+        }
+      },
+      "pcb": {
+        "title": {
+          "en": "PCB",
+          "zh": "电路板"
+        }
+      },
+      "beginner": {
+        "title": {
+          "en": "Beginner friendly",
+          "zh": "新手友好"
+        }
+      },
+      "zerodep": {
+        "title": {
+          "en": "Zero dependency",
+          "zh": "零依赖"
+        }
+      },
+      "fab": {
+        "title": {
+          "en": "Fab-ready",
+          "zh": "可直接出制造文件"
+        }
+      }
+    }
+  },
+  "plugins": [
+    {
+      "name": "pcb-making-tool",
+      "title": {
+        "en": "PCB Making Tool",
+        "zh": "PCB 一体设计工具"
+      },
+      "description": {
+        "en": "AI hardware design from one sentence to fab-ready files, fully judged by a zero-dependency Python kernel (50 pcb_* tools). Describe the board you want and the agent draws the schematic (43 symbols, wires, labels, power), runs ERC, then syncs to PCB with a JLC-style change list, auto-places (connectors on the board edge, decoupling caps next to their IC power pins), auto-routes (A*, 2 layers, with vias), pours GND copper and adds teardrops. Checks are computed, never guessed: DRC by JLC process tiers, DFM report, SMT pick-place CSV, layout/routing audits (component overlap, cross-net shorts, right-angle turns), EMC (IPC-2221 current-carrying width, crosstalk, differential pairs), design assertions for the schematic (LED current, pull-up resistance, decoupling capacitance — 'cannot verify' never counts as pass), and a fab gate that refuses to export while DRC errors, unrouted nets or DFM violations remain. Export: KiCad .kicad_pcb, Gerber, Excellon drill, BOM, netlist, plus a manifest with sha256 and a fab zip. Schematic and PCB stay netlist-synced both ways; works standalone too via MCP (Trae/Claude), OpenAPI (Coze/Dify) and a CLI/Web editor.",
+        "zh": "用 AI 做硬件设计，从一句话到可交付制造文件，全部结论由零依赖 Python 内核几何计算判定（50 个 pcb_* 工具）。说出你想要的电路板，agent 画原理图（43 种符号、导线、标签、电源符号）并跑 ERC，再按嘉立创式「变更清单确认」同步到 PCB：自动布局（连接器贴板边、去耦电容贴其 IC 电源脚）、自动布线（双层 A* 迷宫 + 过孔）、铺 GND 铜、加泪滴。所有检查都是算出来的，不是猜的：DRC 按嘉立创工艺档位分级、DFM 报告、SMT 坐标 CSV、布局/布线体检（元件重叠、异网交叉短路、直角折返）、EMC 检查（IPC-2221 载流线宽、平行串扰、差分对）、原理图设计断言（LED 电流、上拉电阻、去耦容量——「无法验证」绝不算通过）、制板闸门（DRC 有错/网络未连通/DFM 超限就拒绝导出）。导出 KiCad .kicad_pcb、Gerber、Excellon 钻孔、BOM、网表，以及含 sha256 manifest 的交付 zip。原理图与 PCB 网表双向联动；也可脱离 dsh 通过 MCP（Trae/Claude）、OpenAPI（Coze/Dify）和 CLI/网页编辑器使用。"
+      },
+      "icon": "icons/pcb-making-tool.svg",
+      "author": "HBrOcean",
+      "homepage": "https://github.com/HBrOcean/pcb-making-tool#readme",
+      "repository": {
+        "url": "https://github.com/HBrOcean/pcb-making-tool"
+      },
+      "metadata": {
+        "category": "eda",
+        "labels": [
+          "schematic",
+          "pcb",
+          "beginner",
+          "zerodep",
+          "fab"
+        ]
+      },
+      "versions": [
+        {
+          "version": "2.3.0",
+          "publishTimestamp": 1765286400,
+          "source": {
+            "type": "git",
+            "url": "https://github.com/HBrOcean/pcb-making-tool",
+            "commit": "0000000000000000000000000000000000000000"
+          },
+          "engines": {
+            "dsh": ">=0.2.1-rc.2 <0.3.0-0"
+          }
+        }
+      ]
+    }
+  ]
+}
