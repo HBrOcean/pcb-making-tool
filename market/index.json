@@ -80,11 +80,11 @@
       "versions": [
         {
           "version": "2.3.0",
-          "publishTimestamp": 1765286400,
+          "publishTimestamp": 1796792388,
           "source": {
             "type": "git",
             "url": "https://github.com/HBrOcean/pcb-making-tool",
-            "commit": "0000000000000000000000000000000000000000"
+            "commit": "5de7e107fb6cace04f97af630891356ac8df2a39"
           },
           "engines": {
             "dsh": ">=0.2.1-rc.2 <0.3.0-0"
